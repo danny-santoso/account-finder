@@ -8,7 +8,8 @@ Consider releasing account finding first and leaving out `passwords.js`, `vault.
 ## Steps
 
 1. Remove the `key` line from `manifest.json` and upload a zip to the Chrome Web Store. The store gives it a new item ID.
-2. Create a second OAuth client for that item ID and put it in `manifest.json`.
+2. Create a second OAuth client of type **Web application** with the redirect URI `https://<new item ID>.chromiumapp.org/`, and put
+   its client ID in `manifest.json`.
 3. Host a privacy policy (`PRIVACY.md` is a draft) on a domain you own.
 4. In the store form, explain the optional access to all sites. Broad access usually means a longer review.
 5. Submit the consent screen for **restricted scope verification**. Until it is approved, only test users can connect.

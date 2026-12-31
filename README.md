@@ -46,18 +46,32 @@ Google requires every app that reads Gmail to be registered, so you create a cli
 1. In [Google Cloud Console](https://console.cloud.google.com), create a project, then search for **Gmail API** and enable it.
 2. Open **Google Auth Platform**, and fill in the app name and your email. Choose **External** as the audience.
 3. Under **Audience**, keep the status as **Testing** and add your Gmail address as a test user.
-4. Under **Clients**, create a client of type **Chrome Extension** with this item ID:
+4. Under **Clients**, create a client of type **Web application** and add this under **Authorized redirect URIs**:
    ```
-   ogdfdmlgamogdojljipdagnaomecoofa
+   https://ogdfdmlgamogdojljipdagnaomecoofa.chromiumapp.org/
    ```
-5. In `manifest.json`, replace `PASTE_YOUR_CLIENT_ID.apps.googleusercontent.com` with your client ID.
+5. In `manifest.json`, replace `PASTE_YOUR_WEB_CLIENT_ID.apps.googleusercontent.com` with your client ID. Never add the
+   client secret; the extension does not use it.
 6. Click reload on Account Finder in `chrome://extensions`.
-7. Open it, choose **Connect Gmail and scan**, and approve. A warning that the app is unverified is normal here.
+7. Open it, choose **Connect Gmail and scan**, pick your Gmail in the Google window, and approve. Chrome itself does not
+   need to be signed in. A warning that the app is unverified is normal here.
 
 Keep the tab open during the scan. Allow about 4 minutes for every 1,000 matching emails. You can pause and continue.
 
 While the project is in **Testing**, only the test users you added can connect (up to 100), and Google asks them to approve
 again every seven days.
+
+Google gives access for about an hour at a time. The extension renews it by itself while you are signed in to that Gmail on
+Google's own websites in this browser. Otherwise the daily check stops until you scan again.
+
+**Switching from the older sign-in?** Up to version 1.9.0 the client type was **Chrome Extension**, which no longer works here:
+
+1. In the same Google Cloud project, do steps 4 to 6 above to create and add the new client ID.
+2. Choose **Scan again** and pick the same Gmail as before. Your results and saved passwords stay.
+3. Once that works, you can delete the old **Chrome Extension** client. Don't delete the project.
+
+If Google shows `redirect_uri_mismatch`, the redirect URI is not exactly the one in step 4, including the final `/`. The ID in it must
+also match the one shown for Account Finder in `chrome://extensions`.
 
 ### 3. Optional extras
 
@@ -144,6 +158,7 @@ node --test
 | File | What it does |
 | --- | --- |
 | `popup.*`, `app.*`, `passwords.js` | The popup, the full view and its Passwords tab |
+| `auth.js` | Google sign-in and renewing access |
 | `gmail.js` | Gmail search, paging, rate limits and retries |
 | `detector.js`, `model.js`, `examples.js` | Wording rules, account status and the model |
 | `accounts.js`, `categories.js`, `linked.js` | Building the account list, categories, linked apps |

@@ -5,7 +5,7 @@ import {helperOn} from "./helper.js";
 import {sameEmail, siteOf} from "./detector.js";
 import {isLinkedPage, readLinkedApps, toLinked} from "./linked.js";
 import {Model} from "./model.js";
-import {hostOf, isUnlocked, logins, saveLogin, savedHosts, unlock, vaultExists} from "./vault.js";
+import {hostOf, isMine, isUnlocked, logins, myEmail, saveLogin, savedHosts, unlock, vaultExists} from "./vault.js";
 import {fillLogin} from "./fill.js";
 import {openFullView, openSession} from "./session.js";
 
@@ -90,12 +90,12 @@ async function here() {
 /** Logins for the current site, and one that is waiting to be saved. */
 async function drawLogin() {
   document.getElementById("login")?.remove();
-  const {waiting = {}} = await chrome.storage.session.get("waiting"), [key, w] = Object.entries(waiting).find(([id, x]) => Date.now() - x.at < 5 * 60000 && (+id === tabHere?.id)) ?? [];
+  const {waiting = {}} = await chrome.storage.session.get("waiting"), me = await myEmail(), [key, w] = Object.entries(waiting).find(([id, x]) => Date.now() - x.at < 5 * 60000 && +id === tabHere?.id && isMine(x.username, me)) ?? [];
   const mine = vault?.filter(l => l.host === tabHere?.host) ?? [];
   let html = "";
   if (w) html = vault ? `<div class="slab unlock"><p><strong>${w.id ? "Update the saved password?" : "Save this login?"}</strong><br>${esc(w.username)} on ${esc(w.host)}</p><button class="btn main wide" id="keep">Save</button></div>` : unlockForm(`Unlock to save your login for ${w.host}.`);
   else if (mine.length) html = mine.map(l => `<button class="btn main wide fill" data-fill="${esc(l.id)}">Fill ${esc(l.username)}</button>`).join("");
-  else if (!vault && tabHere && hosts.has(tabHere.host)) html = unlockForm("You have a saved login for this site.");
+  else if (!vault && tabHere && hosts.has(tabHere.host)) html = unlockForm("There may be a saved login for this site.");
   if (!html || list === "vault") return;
   $("site").insertAdjacentHTML("afterbegin", `<div id="login">${html}</div>`);
   if (w && vault) document.getElementById("keep").onclick = async () => {

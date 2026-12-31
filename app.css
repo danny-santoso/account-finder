@@ -76,9 +76,9 @@ input::placeholder { color: var(--soft); opacity: 1; }
 
 /* Tabs: a groove with one raised key */
 nav { display: flex; gap: 2px; flex-wrap: wrap; padding: 7px; background: var(--well); box-shadow: var(--dent); border-radius: 26px; }
-nav button { background: none; border: 0; border-radius: 19px; padding: 8px 8px; color: var(--soft); font-weight: 700; font-size: 13.5px; white-space: nowrap; flex: 1 0 auto; }
+nav button { background: none; border: 0; border-radius: 19px; padding: 8px 7px; color: var(--soft); font-weight: 700; font-size: 13.5px; white-space: nowrap; }
 nav button:hover { color: var(--ink); }
-nav button[aria-selected=true] { color: var(--focus); background: var(--clay); box-shadow: var(--puff-s); font-weight: 800; }
+nav button[aria-selected=true] { color: var(--focus); background: var(--clay); box-shadow: var(--puff-s); }
 nav b { font-weight: inherit; margin-left: 5px; font-variant-numeric: tabular-nums; }
 .note { display: flex; gap: 6px 20px; flex-wrap: wrap; justify-content: space-between; color: var(--soft); font-weight: 600; padding: 18px 10px 14px; }
 
@@ -114,7 +114,7 @@ nav b { font-weight: inherit; margin-left: 5px; font-variant-numeric: tabular-nu
 
 /* An opened account */
 .more { padding: 6px 26px 22px; }
-.more p { margin: 0 0 12px; max-width: 70ch; }
+.more p { margin: 0 0 12px; } .more p a { white-space: nowrap; }
 .ev { display: grid; grid-template-columns: 104px 176px 1fr; gap: 14px; align-items: center; padding: 9px 0; border-top: 1px solid var(--rule); font-size: 14px; }
 ol > .ev:first-child { border-top: 0; }
 .ev time { color: var(--soft); font-variant-numeric: tabular-nums; }
@@ -122,7 +122,10 @@ ol > .ev:first-child { border-top: 0; }
 .by { display: block; font-size: 13px; color: var(--soft); }
 .k { font-weight: 800; }
 .k-registered, .k-verify, .k-signin, .k-changed { color: var(--live); } .k-reset { color: var(--reset); } .k-closing, .k-unsure { color: var(--check); } .k-deleted, .k-other { color: var(--gone); }
-.pick { width: 100%; border: 0; border-radius: 14px; padding: 7px 10px; font-weight: 800; font-size: 14px; background: var(--well); box-shadow: var(--dent); }
+.pick { width: 100%; border: 0; border-radius: 14px; padding: 7px 34px 7px 14px; font-weight: 800; font-size: 14px; box-shadow: var(--dent); appearance: none;
+  /* The arrow: Chrome pins its own one to the edge, so draw it here from two strokes. */
+  background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%) right 19px center / 6px 6px no-repeat,
+    linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%) right 14px center / 6px 6px no-repeat, var(--well); }
 .pick option { background: var(--clay); color: var(--ink); }
 .hist { padding: 12px 26px 20px; } .hist h3 { font-size: 18px; margin: 20px 0 6px; } .hist h3:first-child { margin-top: 8px; }
 .hist .ev { grid-template-columns: 104px 150px 170px 1fr; }

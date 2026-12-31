@@ -1,15 +1,16 @@
 // The Passwords tab of the full view.
 import {makePassword} from "./crypt.js";
 import {helperOn, ORIGINS, settings, syncHelper} from "./helper.js";
-import {address, backup, changeMaster, createVault, destroy, isUnlocked, lock, LOCK_MINUTES, logins, myEmail, removeLogin, restore, saveLogin, touch, unlock, vaultExists, weakness} from "./vault.js";
+import {address, backup, changeMaster, createVault, destroy, everyLogin, isMine, isUnlocked, lock, LOCK_MINUTES, myEmail, removeLogin, restore, saveLogin, touch, unlock, vaultExists, weakness} from "./vault.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-let V = {exists: false, open: false, list: [], prefs: {}, email: null}, shown = new Set(), edit = null, ask = null, error = "";
+let V = {exists: false, open: false, list: [], hidden: 0, prefs: {}, email: null}, shown = new Set(), edit = null, ask = null, error = "";
 
 export async function refresh() {
   const [exists, open, prefs, on, email] = await Promise.all([vaultExists(), isUnlocked(), settings(), helperOn(), myEmail()]);
-  V = {exists, open: exists && open, list: open && exists ? await logins() : [], prefs: {...prefs, on}, email};
+  const all = exists && open ? await everyLogin() ?? [] : [], list = all.filter(l => isMine(l.username, email));
+  V = {exists, open: exists && open, list, hidden: all.length - list.length, prefs: {...prefs, on}, email};
   if (!V.open) { shown.clear(); edit = null; if (ask !== "destroy") ask = null; }
 }
 export const openForm = login => { edit = login; ask = null; error = ""; };
@@ -24,21 +25,23 @@ const card = (title, body) => `<div class="sheet card" style="margin-bottom:22px
 export function passwordsView() {
   if (!V.exists) return card("Save passwords and fill them in", `
       <p>Optional. Logins are encrypted on this computer with a master password that only you know. It is never stored and can't be reset, so if you forget it, the saved passwords are lost.</p>
-      ${V.email ? "" : field("mail", "Your email address", "email")}
+      ${V.email ? `<p>For logins that use <strong>${esc(V.email)}</strong>.</p>` : field("mail", "Your email address", "email")}
       ${field("m1", "New master password, at least 12 characters", "password")}${field("m2", "Type it again", "password", "", 'data-go="create"')}${wrong()}
       <div class="acts">${btn("create", "Create vault", "main")}${btn("restore", "Restore a backup")}</div>`) +
     card("Before you rely on this", `<p>Removing the extension deletes these passwords, so keep a backup or another copy. This is a new password store that no security expert has checked yet. Don't put your bank or main email password in it.</p>`);
   if (!V.open) return card("Unlock your passwords", `${field("m1", "Master password", "password", "", 'data-go="unlock"')}${wrong()}<div class="acts">${btn("unlock", "Unlock", "main")}</div>`) + (ask === "destroy" ? destroyCard() : `<div class="note"><span>Forgot it? The passwords can't be recovered.</span>${btn("ask-destroy", "Delete the vault")}</div>`);
   const on = V.prefs.save && V.prefs.on;
   return (edit ? form() : `<div class="acts" style="margin:0 0 20px">${btn("add", "Add login", "main")}${btn("lock", "Lock now")}</div>`) +
-    (V.list.length ? `<div class="sheet hist" style="margin-bottom:22px"><ol>${V.list.map(row).join("")}</ol></div>` : `<div class="sheet empty" style="margin-bottom:22px"><h2>No logins saved yet</h2><p>Add one yourself, or turn on the offer to save below and log in to a website as usual.</p></div>`) +
+    (V.list.length ? `<div class="sheet hist" style="margin-bottom:22px"><ol>${V.list.map(row).join("")}</ol></div>` : `<div class="sheet empty" style="margin-bottom:22px"><h2>No logins saved yet</h2><p>Add one yourself, or turn on the offer to save below and log in to a website as usual.</p></div>`) + hiddenNote() +
     card("Offer to save when you log in", `<p>After you log in to a website with <strong>${esc(V.email ?? "your email")}</strong>, asks if you want to save that login. To do this, it reads the login form when you send it. Nothing is saved until you choose Save.</p>
       <p>Also needed for opening a site and filling it in one click. Without it, open the site yourself and choose Fill in the popup.</p><div class="acts">${btn(on ? "save-off" : "save-on", on ? "Turn off" : "Turn on", on ? "" : "main")}${V.prefs.never.length ? btn("never-clear", `Ask again on ${V.prefs.never.length} ${V.prefs.never.length === 1 ? "site" : "sites"}`) : ""}</div>`) +
     card("Backup and master password", ask === "change" ? `${field("m0", "Current master password", "password")}${field("m1", "New master password", "password")}${field("m2", "Type it again", "password", "", 'data-go="change"')}${wrong()}<div class="acts">${btn("change", "Change", "main")}${btn("cancel", "Cancel")}</div>`
       : `<p>A backup file is encrypted too. It opens only with your master password at the time you made it.</p><div class="acts">${btn("backup", "Download backup")}${btn("ask-change", "Change master password")}${btn("ask-destroy", "Delete the vault")}</div>`) + (ask === "destroy" ? destroyCard() : "") +
     `<div class="note">Locks by itself after ${LOCK_MINUTES} minutes without use, and when Chrome closes.</div>`;
 }
-const destroyCard = () => card("Delete every saved password?", `<p>This can't be undone. Your accounts on the websites are not touched.</p><div class="acts">${btn("destroy", "Delete them all")}${btn("cancel", "Keep")}</div>`);
+const others = () => `${V.hidden} ${V.hidden === 1 ? "login" : "logins"} for another email`;
+const hiddenNote = () => V.hidden ? `<div class="note" style="padding-top:0"><span>${others()} hidden. Connect Account Finder to that email to see ${V.hidden === 1 ? "it" : "them"}.</span></div>` : "";
+const destroyCard = () => card("Delete every saved password?", `<p>This can't be undone.${V.hidden ? ` It also deletes ${others()}, hidden here.` : V.open ? "" : " It also deletes any logins for other emails."} Your accounts on the websites are not touched.</p><div class="acts">${btn("destroy", "Delete them all")}${btn("cancel", "Keep")}</div>`);
 function row(l) {
   const see = shown.has(l.id);
   if (ask === "del" + l.id) return `<li class="ev vault"><div><strong>${esc(l.host)}</strong><span class="by">Delete this login?</span></div><div></div><span class="chips"><button data-vault="remove" data-id="${esc(l.id)}">Delete</button><button data-vault="cancel">Keep</button></span></li>`;
@@ -99,7 +102,7 @@ export async function onVault(act, id) {
   if (act === "store") {
     keepTyped();
     const site = address(edit.url ?? "");
-    error = !site ? "Type a website address that starts with https." : !edit.username.trim() ? "Type the email or username." : !edit.password ? "Type the password." : "";
+    error = !site ? "Type a website address that starts with https." : !edit.username.trim() ? "Type the email or username." : !edit.password ? "Type the password." : !isMine(edit.username, V.email) ? `Account Finder is connected to ${V.email}. Logins for another email are hidden, so use that one.` : "";
     if (error) return;
     const {see, ...rest} = edit, same = V.list.find(l => l.id !== rest.id && l.host === site.host && l.username.toLowerCase() === rest.username.trim().toLowerCase());
     if (same) { error = "This login is already saved. Edit that one instead."; return; }

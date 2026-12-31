@@ -213,3 +213,37 @@ test("vault: addresses and password rules", () => {
   assert.ok(weakness("short")); assert.ok(weakness("password12345")); assert.equal(weakness("four random words here"), "");
   const p = makePassword(); assert.equal(p.length, 20); assert.match(p, /[A-Z]/); assert.match(p, /[a-z]/); assert.match(p, /\d/); assert.notEqual(p, makePassword());
 });
+
+test("logins: another email is hidden, a plain username is not", async () => {
+  const {isMine} = await import("../vault.js");
+  assert.ok(isMine("Me.X@gmail.com", "mex@gmail.com")); assert.ok(isMine("mex", "mex@gmail.com")); assert.ok(isMine("me@corp.com", null));
+  assert.ok(!isMine("me@corp.com", "mex@gmail.com"));
+});
+test("sign-in: only a matching, approved answer is accepted", async () => {
+  const {readAnswer} = await import("../auth.js"), scope = "https://www.googleapis.com/auth/gmail.readonly";
+  const back = o => "https://x.chromiumapp.org/#" + new URLSearchParams({state: "s", access_token: "t", expires_in: "3600", scope, ...o});
+  assert.deepEqual(readAnswer(back(), "s", 0), {token: "t", until: 3540000});
+  assert.throws(() => readAnswer(back({state: "other"}), "s"), /did not match/);
+  assert.throws(() => readAnswer(back({scope: "openid"}), "s"), /not ticked/);
+  assert.throws(() => readAnswer(back({expires_in: ""}), "s"), /did not give/);
+  assert.throws(() => readAnswer("https://x.chromiumapp.org/#state=s&error=access_denied", "s"), /not approved/);
+});
+test("sign-in: renews quietly, and opens a window only when asked", async () => {
+  const {auth} = await import("../auth.js"), area = d => ({get: async k => ({[k]: d[k]}), set: async o => { Object.assign(d, o); }, remove: async k => { delete d[k]; }});
+  const local = {}, session = {}, seen = []; let quiet = true, n = 0;
+  globalThis.chrome = {runtime: {getManifest: () => ({oauth2: {client_id: "id"}})}, storage: {local: area(local), session: area(session)}, identity: {
+    getRedirectURL: () => "https://x.chromiumapp.org/",
+    launchWebAuthFlow: async ({url, interactive}) => {
+      const p = new URL(url).searchParams; seen.push([interactive, p.get("prompt"), p.get("login_hint")]);
+      return p.get("redirect_uri") + "#" + new URLSearchParams(interactive || quiet ? {state: p.get("state"), access_token: "t" + ++n, expires_in: 3600, scope: p.get("scope")} : {state: p.get("state"), error: "interaction_required"});
+    }}};
+  try {
+    await assert.rejects(auth.token(), /expired/); assert.equal(seen.length, 0);
+    assert.equal(await auth.token(true), "t1"); assert.equal(await auth.token(), "t1");
+    local.me = "me@gmail.com"; await auth.drop("old"); assert.equal(await auth.token(), "t1");
+    await auth.drop("t1"); assert.deepEqual(await Promise.all([auth.token(), auth.token()]), ["t2", "t2"]);
+    session.access.until = 0; quiet = false;
+    await assert.rejects(auth.token(), /expired/); assert.equal(await auth.token(true), "t3");
+    assert.deepEqual(seen, [[true, "select_account", null], [false, "none", "me@gmail.com"], [false, "none", "me@gmail.com"], [false, "none", "me@gmail.com"], [true, null, "me@gmail.com"]]);
+  } finally { delete globalThis.chrome; }
+});
