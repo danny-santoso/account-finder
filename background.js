@@ -3,7 +3,7 @@ import {runDaily} from "./daily.js";
 import {sameEmail, siteOf} from "./detector.js";
 import {fillLogin} from "./fill.js";
 import {findSite, helperOn, reminder, settings, setDaily, syncHelper} from "./helper.js";
-import {hostOf, isUnlocked, lock, logins, myEmail, saveLogin, touch, vaultExists} from "./vault.js";
+import {hostOf, isMine, isUnlocked, lock, logins, myEmail, saveLogin, touch, vaultExists} from "./vault.js";
 
 const BADGE = {registered: ["✓", "#0a7a5f"], check: ["?", "#7a4fd0"], deleted: ["×", "#66708a"]};
 const serviceAt = url => { try { const u = new URL(url); return u.protocol === "https:" ? siteOf(u.hostname)?.service : null; } catch { return null; } };
@@ -26,8 +26,11 @@ const KEEP = 5 * 60000;
 async function typed(m, sender) {
   const u = new URL(sender.url), host = hostOf(u.hostname), {save, never} = await settings();
   if (!save || never.includes(host) || !await vaultExists()) return;
-  const users = await memory("users", {}), username = String(m.username || users[host] || "").trim().slice(0, 200), password = String(m.password || "").slice(0, 500);
-  if (!password) { if (username) await chrome.storage.session.set({users: {...users, [host]: username}}); return; } // the email step of a two-step login
+  // A two-step login shows the email first, so remember the newest one per site. An old one may belong to another account.
+  const users = await memory("users", {}), last = users[host], given = String(m.username || "").trim().slice(0, 200), password = String(m.password || "").slice(0, 500);
+  if (given) await chrome.storage.session.set({users: {...users, [host]: {name: given, at: Date.now()}}});
+  if (!password) return;
+  const username = given || (last && Date.now() - last.at < KEEP ? last.name : "");
   const me = await myEmail();
   if (!me || !sameEmail(username, me)) return; // only logins that use the connected email
   const old = (await logins())?.find(l => l.host === host && sameEmail(l.username, username));
@@ -36,7 +39,7 @@ async function typed(m, sender) {
 }
 async function waitingFor(sender) {
   const w = (await memory("waiting", {}))[sender.tab.id];
-  return w && Date.now() - w.at < KEEP && w.service === serviceAt(sender.url) ? w : null;
+  return w && isMine(w.username, await myEmail()) && Date.now() - w.at < KEEP && w.service === serviceAt(sender.url) ? w : null;
 }
 async function dropWaiting(tabId) { const w = await memory("waiting", {}); delete w[tabId]; await chrome.storage.session.set({waiting: w}); }
 

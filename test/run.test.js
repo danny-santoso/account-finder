@@ -213,3 +213,9 @@ test("vault: addresses and password rules", () => {
   assert.ok(weakness("short")); assert.ok(weakness("password12345")); assert.equal(weakness("four random words here"), "");
   const p = makePassword(); assert.equal(p.length, 20); assert.match(p, /[A-Z]/); assert.match(p, /[a-z]/); assert.match(p, /\d/); assert.notEqual(p, makePassword());
 });
+
+test("logins: another email is hidden, a plain username is not", async () => {
+  const {isMine} = await import("../vault.js");
+  assert.ok(isMine("Me.X@gmail.com", "mex@gmail.com")); assert.ok(isMine("mex", "mex@gmail.com")); assert.ok(isMine("me@corp.com", null));
+  assert.ok(!isMine("me@corp.com", "mex@gmail.com"));
+});

@@ -1,5 +1,6 @@
 // Where encrypted logins live. A separate database, so deleting scan results never deletes passwords.
 // While unlocked, the vault key is kept in chrome.storage.session: memory only, invisible to websites, gone when Chrome closes.
+import {sameEmail} from "./detector.js";
 import {b64, bytes, newVault, openVault, seal, unseal, wrapKey} from "./crypt.js";
 
 export const LOCK_MINUTES = 15;
@@ -43,10 +44,17 @@ export async function changeMaster(old, next) {
   if (raw) { await saveHead(await wrapKey(raw, next)); await keep(raw); }
   return !!raw;
 }
-/** Every login, decrypted. Null while locked. */
-export async function logins() {
+/** Every login, decrypted, including those for other emails. Null while locked. */
+export async function everyLogin() {
   const raw = await key();
   return raw ? (await Promise.all((await boxes()).map(b => unseal(raw, b)))).sort((a, b) => a.host.localeCompare(b.host)) : null;
+}
+/** Is this login for the connected email? A username that is not an email can't be matched, so it counts as yes. */
+export const isMine = (username, me) => !me || !sameEmail(username, username) || sameEmail(username, me);
+/** The logins to list and fill. Those for another email stay in the vault, hidden. Null while locked. */
+export async function logins() {
+  const [all, me] = await Promise.all([everyLogin(), myEmail()]);
+  return all && all.filter(l => isMine(l.username, me));
 }
 /** login: {id?, host, url, username, password} */
 export async function saveLogin(login) {

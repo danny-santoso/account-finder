@@ -48,7 +48,6 @@ const compute = () => { accounts = buildAccounts(store.mail.values(), model, mar
 const statuses = () => new Map(accounts.map(a => [a.service, a.status]));
 
 async function load() {
-  await refreshVault();
   [labels, marks, scans, linked, cats, answers, me] = await Promise.all([store.all("labels"), store.all("marks"), store.all("scans"), store.all("linked"), store.all("cats"), store.all("answers"), store.meta("me")]);
   websites = await store.meta("websites");
   prefs = {...await settings(), helper: await helperOn()};
@@ -57,6 +56,7 @@ async function load() {
   scans.reverse();
   model.train(labels);
   compute();
+  await refreshVault(); // after compute, which stores the connected email
   draw();
 }
 
@@ -97,6 +97,7 @@ async function connect() {
   const email = (await gmail.profile()).emailAddress.toLowerCase();
   if (me && me !== email) throw new Error(`This browser holds results for ${me}, but you signed in as ${email}. Delete the results under “Data” first.`);
   await store.meta("me", me = email);
+  await chrome.storage.local.set({me}); await refreshVault(); // logins for other emails are hidden
 }
 
 // ---------- Categories ----------
@@ -274,8 +275,7 @@ function detail(a) {
   const site = named ? "" : `<label class="fld" for="web">Its website, so reminders and emails can be matched</label><div class="acts" style="margin-top:0"><input class="inp" style="width:260px" id="web" placeholder="example.com" autocomplete="off" spellcheck="false"><button class="btn" data-website="${esc(a.service)}">Save website</button></div>`;
   return `<div class="more"><p>${esc(a.reason)} ${links}</p>${site}<ol>${about.slice(0, 60).map(event).join("")}</ol>
     ${rest.length ? `<details${about.length ? "" : " open"}><summary>${plural(rest.length, "email")} not about an account</summary><ol>${rest.slice(0, 40).map(event).join("")}</ol></details>` : ""}
-    ${named && !demo && a.status !== "deleted" ? `<div class="acts">${loginsFor(a.service).map(l => `<button class="btn main" data-vault="open" data-id="${esc(l.id)}">Open and fill ${esc(l.username)}</button>`).join("") || `<button class="btn main" data-opensite="${esc(a.service)}">Open site</button><button class="btn" data-addlogin="${esc(a.service)}">Save its password</button>`}</div>` : ""}
-    <div class="acts">${a.status !== "registered" ? b("registered", "Mark as registered") : ""}${a.status !== "deleted" ? b("deleted", "Mark as deleted") : ""}${a.status !== "ignored" ? b("ignored", "Hide") : ""}${a.marked ? b("auto", "Undo my marks") : ""}</div></div>`;
+    <div class="acts">${named && !demo && a.status !== "deleted" ? `${loginsFor(a.service).map(l => `<button class="btn main" data-vault="open" data-id="${esc(l.id)}">Open and fill ${esc(l.username)}</button>`).join("") || `<button class="btn main" data-opensite="${esc(a.service)}">Open site</button><button class="btn" data-addlogin="${esc(a.service)}">Save its password</button>`}` : ""}${a.status !== "registered" ? b("registered", "Mark as registered") : ""}${a.status !== "deleted" ? b("deleted", "Mark as deleted") : ""}${a.status !== "ignored" ? b("ignored", "Hide") : ""}${a.marked ? b("auto", "Undo my marks") : ""}</div></div>`;
 }
 function rows(list, everywhere) {
   const r = range();
