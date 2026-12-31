@@ -5,13 +5,20 @@ import {address, backup, changeMaster, createVault, destroy, everyLogin, isMine,
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-let V = {exists: false, open: false, list: [], hidden: 0, prefs: {}, email: null}, shown = new Set(), edit = null, ask = null, error = "";
+let V = {exists: false, open: false, list: [], hidden: 0, prefs: {}, email: null}, shown = new Map(), edit = null, ask = null, error = "";
 
 export async function refresh() {
   const [exists, open, prefs, on, email] = await Promise.all([vaultExists(), isUnlocked(), settings(), helperOn(), myEmail()]);
   const all = exists && open ? await everyLogin() ?? [] : [], list = all.filter(l => isMine(l.username, email));
   V = {exists, open: exists && open, list, hidden: all.length - list.length, prefs: {...prefs, on}, email};
-  if (!V.open) { shown.clear(); edit = null; if (ask !== "destroy") ask = null; }
+  if (!V.open) { [...shown.keys()].forEach(hide); edit = null; if (ask !== "destroy") ask = null; }
+}
+const DOTS = "••••••••", SHOW_SECONDS = 30;
+/** Hide one shown password. It changes only that row, so anything typed elsewhere on the page stays. */
+function hide(id) {
+  clearTimeout(shown.get(id)); shown.delete(id);
+  const button = document.querySelector(`[data-vault="show"][data-id="${CSS.escape(id)}"]`);
+  if (button) { button.textContent = "Show"; button.closest("li").querySelector(".pass").textContent = DOTS; }
 }
 export const openForm = login => { edit = login; ask = null; error = ""; };
 export const loginsFor = service => V.list.filter(l => l.host === service || l.host.endsWith("." + service));
@@ -37,7 +44,7 @@ export function passwordsView() {
       <p>Also needed for opening a site and filling it in one click. Without it, open the site yourself and choose Fill in the popup.</p><div class="acts">${btn(on ? "save-off" : "save-on", on ? "Turn off" : "Turn on", on ? "" : "main")}${V.prefs.never.length ? btn("never-clear", `Ask again on ${V.prefs.never.length} ${V.prefs.never.length === 1 ? "site" : "sites"}`) : ""}</div>`) +
     card("Backup and master password", ask === "change" ? `${field("m0", "Current master password", "password")}${field("m1", "New master password", "password")}${field("m2", "Type it again", "password", "", 'data-go="change"')}${wrong()}<div class="acts">${btn("change", "Change", "main")}${btn("cancel", "Cancel")}</div>`
       : `<p>A backup file is encrypted too. It opens only with your master password at the time you made it.</p><div class="acts">${btn("backup", "Download backup")}${btn("ask-change", "Change master password")}${btn("ask-destroy", "Delete the vault")}</div>`) + (ask === "destroy" ? destroyCard() : "") +
-    `<div class="note">Locks by itself after ${LOCK_MINUTES} minutes without use, and when Chrome closes.</div>`;
+    `<div class="note">Locks by itself after ${LOCK_MINUTES} minutes without use, and when Chrome closes. A shown password is hidden again after ${SHOW_SECONDS} seconds.</div>`;
 }
 const others = () => `${V.hidden} ${V.hidden === 1 ? "login" : "logins"} for another email`;
 const hiddenNote = () => V.hidden ? `<div class="note" style="padding-top:0"><span>${others()} hidden. Connect Account Finder to that email to see ${V.hidden === 1 ? "it" : "them"}.</span></div>` : "";
@@ -46,7 +53,7 @@ function row(l) {
   const see = shown.has(l.id);
   if (ask === "del" + l.id) return `<li class="ev vault"><div><strong>${esc(l.host)}</strong><span class="by">Delete this login?</span></div><div></div><span class="chips"><button data-vault="remove" data-id="${esc(l.id)}">Delete</button><button data-vault="cancel">Keep</button></span></li>`;
   const c = (act, text) => `<button data-vault="${act}" data-id="${esc(l.id)}">${text}</button>`;
-  return `<li class="ev vault"><div><strong>${esc(l.host)}</strong><span class="by">${esc(l.username)}</span></div><div class="pass">${see ? esc(l.password) : "••••••••"}</div><span class="chips">${c("open", "Open and fill")}${c("show", see ? "Hide" : "Show")}${c("copy", "Copy")}${c("edit", "Edit")}${c("ask-del", "Delete")}</span></li>`;
+  return `<li class="ev vault"><div><strong>${esc(l.host)}</strong><span class="by">${esc(l.username)}</span></div><div class="pass">${see ? esc(l.password) : DOTS}</div><span class="chips">${c("open", "Open and fill")}${c("show", see ? "Hide" : "Show")}${c("copy", "Copy")}${c("edit", "Edit")}${c("ask-del", "Delete")}</span></li>`;
 }
 function form() {
   return card(edit.id ? "Edit login" : "Add login", `${field("vsite", "Login page address", "text", edit.url ?? "", 'placeholder="https://example.com/login"')}${field("vuser", "Email or username", "text", edit.username ?? V.email ?? "")}
@@ -110,7 +117,7 @@ export async function onVault(act, id) {
   }
   if (!login) return;
   if (act === "remove") { await removeLogin(id); ask = null; return "Login deleted."; }
-  if (act === "show") { shown.has(id) ? shown.delete(id) : shown.add(id); return; }
+  if (act === "show") { if (shown.has(id)) hide(id); else shown.set(id, setTimeout(hide, SHOW_SECONDS * 1000, id)); return; }
   if (act === "copy") { await navigator.clipboard.writeText(login.password); return "Password copied. Other apps can read the clipboard, so paste it soon and copy something else after."; }
   if (act === "open") { await chrome.runtime.sendMessage({type: "open", id}); return V.prefs.on ? "" : "Opened. To fill it, click the Account Finder icon there and choose Fill."; }
 }

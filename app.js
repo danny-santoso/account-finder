@@ -476,6 +476,12 @@ document.addEventListener("visibilitychange", async () => {
     scans = ran.reverse(); linked = now; compute(); draw();
   }
 });
+// The vault can lock while this page is open, so take the passwords off the screen at once.
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== "session" || !changes.vaultKey || changes.vaultKey.newValue) return;
+  await refreshVault();
+  if (tab === "vault" || open) draw();
+});
 window.addEventListener("hashchange", () => { if (location.hash.length > 1) follow(); });
 
 store = await Store.open();
