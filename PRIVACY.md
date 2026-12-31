@@ -4,6 +4,8 @@ Account Finder reads your Gmail to show which accounts are registered to your ad
 
 - **What it reads:** it searches your mailbox through Google's Gmail API and downloads the sender, subject, date and
   labels of matching emails. It does not download message text or attachments.
+- **Signing in:** happens in Google's own window. The extension never sees your Google password. It keeps the temporary access
+  Google gives it in memory only. To renew it, it sends Google the address you connected.
 - **Categories (optional):** when you create a category, it also downloads the sender, subject, date and labels of emails
   matching your words, including emails from people.
 - **The site you are viewing:** when you open the popup, it reads the current tab's address to look the site up in your

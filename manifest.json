@@ -22,7 +22,7 @@
     "128": "icons/128.png"
   },
   "oauth2": {
-    "client_id": "PASTE_YOUR_CLIENT_ID.apps.googleusercontent.com",
+    "client_id": "PASTE_YOUR_WEB_CLIENT_ID.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/gmail.readonly"
     ]

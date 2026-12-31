@@ -1,4 +1,5 @@
 import {buildAccounts} from "./accounts.js";
+import {auth, needsSetup} from "./auth.js";
 import {matches, parseWords, searchFor, sortCategory, suggestSenders, templateFor, TEMPLATES} from "./categories.js";
 import {Store} from "./db.js";
 import {demoInbox, fillDemo} from "./demo.js";
@@ -28,14 +29,7 @@ const TABS = [
   ["vault", "Passwords", ""],
   ["history", "History", ""], ["scans", "Data", ""]];
 
-const SETUP = chrome.runtime.getManifest().oauth2.client_id.startsWith("PASTE_");
-const auth = {
-  async token(interactive = false) {
-    try { const r = await chrome.identity.getAuthToken({interactive}); return r.token; }
-    catch (e) { throw new Error(interactive ? `Google sign-in did not finish: ${e.message}` : "Google sign-in has expired. Scan again to sign in."); }
-  },
-  drop: token => chrome.identity.removeCachedAuthToken({token}),
-};
+const SETUP = needsSetup();
 
 let store, demo = false, me = null, labels = [], marks = [], scans = [], linked = [], websites = null, prefs = {}, accounts = [], cats = [], answers = [], extra = new Map();
 let cat = null, form = null, dropping = false;
@@ -92,10 +86,13 @@ async function mark(service, kind) {
 
 // ---------- Scanning ----------
 async function connect() {
-  await auth.token(true);
+  const token = await auth.token(true);
   gmail = new Gmail(auth);
   const email = (await gmail.profile()).emailAddress.toLowerCase();
-  if (me && me !== email) throw new Error(`This browser holds results for ${me}, but you signed in as ${email}. Delete the results under “Data” first.`);
+  if (me && me !== email) {
+    await auth.drop(token); // so the next try can pick another account
+    throw new Error(`This browser holds results for ${me}, but you signed in as ${email}. Scan again and pick ${me}, or delete the results under “Data” first.`);
+  }
   await store.meta("me", me = email);
   await chrome.storage.local.set({me}); await refreshVault(); // logins for other emails are hidden
 }

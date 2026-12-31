@@ -1,4 +1,5 @@
 // Runs only when Chrome wakes it: for the icon badge, the website reminders and the daily check.
+import {auth} from "./auth.js";
 import {runDaily} from "./daily.js";
 import {sameEmail, siteOf} from "./detector.js";
 import {fillLogin} from "./fill.js";
@@ -121,7 +122,6 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name === "lock") return lock();
   if (a.name !== "daily" || !(await settings()).daily) return;
-  const auth = {token: async () => (await chrome.identity.getAuthToken({interactive: false})).token, drop: token => chrome.identity.removeCachedAuthToken({token})};
   const news = await runDaily(auth);
   if (news === null) return;
   await chrome.action.setBadgeBackgroundColor({color: "#3f5bd0"});
