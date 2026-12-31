@@ -7,7 +7,8 @@ import {isLinkedPage, readLinkedApps, toLinked} from "./linked.js";
 import {Model} from "./model.js";
 import {hostOf, isMine, isUnlocked, logins, myEmail, saveLogin, savedHosts, unlock, vaultExists} from "./vault.js";
 import {fillLogin} from "./fill.js";
-import {openFullView, openSession} from "./session.js";
+import {Store} from "./db.js";
+import {openFullView} from "./session.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -17,11 +18,11 @@ const HERE = {registered: "You have an account here", check: "You may have an ac
 const LISTS = [["registered", "Registered"], ["check", "Needs checking"], ["resets", "Password resets"], ["deleted", "Deleted"]];
 const go = async to => { await openFullView(to); window.close(); };
 
-const {store, demo} = await openSession(), model = new Model();
+const store = await Store.open(), model = new Model();
 const [labels, marks, scans, linked, cats] = await Promise.all(["labels", "marks", "scans", "linked", "cats"].map(t => store.all(t)));
 model.train(labels);
 const accounts = buildAccounts(store.mail.values(), model, marks, linked, await store.meta("websites")), empty = !accounts.length && !scans.length;
-const news = demo ? null : await store.meta("news"), reminders = await helperOn();
+const news = await store.meta("news"), reminders = await helperOn();
 let list = null, tabHere = null;
 const hasVault = await vaultExists();
 let vault = hasVault ? await logins() : null; // null while locked
@@ -42,7 +43,7 @@ function draw() {
   $("answer").textContent = "";
   $("find").hidden = $("foot").hidden = empty;
   if (empty && list !== "vault") {
-    view.innerHTML = `<div class="start"><h2>Find the accounts tied to your Gmail</h2><p>See where you signed up, what you deleted, and which passwords you reset. Everything stays in this browser.</p><button class="btn main" data-go="scan">Connect Gmail</button><button class="btn" data-go="demo">See a demo</button></div>` + (hasVault ? `<div class="slab" style="margin-top:16px"><button class="line" data-list="vault"><span>Passwords</span><b>${vault ? vault.length : "Locked"}</b></button></div>` : "");
+    view.innerHTML = `<div class="start"><h2>Find the accounts tied to your Gmail</h2><p>See where you signed up, what you deleted, and which passwords you reset. Everything stays in this browser.</p><button class="btn main" data-go="scan">Connect Gmail</button></div>` + (hasVault ? `<div class="slab" style="margin-top:16px"><button class="line" data-list="vault"><span>Passwords</span><b>${vault ? vault.length : "Locked"}</b></button></div>` : "");
     return;
   }
   if (q) {
@@ -140,9 +141,9 @@ function offerLinked(tabId) {
   };
 }
 
-$("when").textContent = demo ? "Demo with made-up data" : scans.length ? `Last scan ${day(scans.at(-1).date)}` : "Not scanned yet";
-$("scan").textContent = demo ? "Leave demo" : scans.length ? "Scan again" : "Scan Gmail";
-$("scan").onclick = () => go(demo ? {do: "leave"} : {do: "scan"});
+$("when").textContent = scans.length ? `Last scan ${day(scans.at(-1).date)}` : "Not scanned yet";
+$("scan").textContent = scans.length ? "Scan again" : "Scan Gmail";
+$("scan").onclick = () => go({do: "scan"});
 $("full").onclick = () => go();
 $("q").oninput = draw;
 document.addEventListener("click", ev => {

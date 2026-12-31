@@ -37,7 +37,6 @@ You need Google Chrome. There is nothing to build or install.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and choose the folder that contains `manifest.json`.
 4. Click the puzzle icon in the toolbar and pin **Account Finder**.
-5. Click its icon, then **See a demo**, to look around with made-up data.
 
 ### 2. Connect your Gmail
 
@@ -164,7 +163,7 @@ node --test
 | `accounts.js`, `categories.js`, `linked.js` | Building the account list, categories, linked apps |
 | `background.js`, `site.js`, `helper.js`, `daily.js` | Icon badge, website cards and the daily check |
 | `crypt.js`, `vault.js`, `fill.js` | Encryption, password storage and filling |
-| `db.js`, `session.js`, `demo.js` | Browser storage, opening the views, demo data |
+| `db.js`, `session.js` | Browser storage, opening the full view |
 
 To recognise more wording, add patterns to `RULES` in `detector.js` or examples to `examples.js`.
 
