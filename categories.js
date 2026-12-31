@@ -151,7 +151,7 @@ export function searchFor(words) {
   const from = words.filter(w => w.startsWith("from:")), text = words.filter(w => !w.startsWith("from:")).map(w => `subject:"${w}"`);
   return `{${[...text, ...from].join(" ")}}`; // braces mean "any of these" in Gmail
 }
-/** The same test on a stored email, for the demo. */
+/** The same test on a stored email. */
 export const matches = (m, words) => words.some(w => w.startsWith("from:") ? m.service === w.slice(5) : ` ${normalise(m.subject)} `.includes(` ${normalise(w)} `));
 
 const traits = m => [...features(normalise(m.subject, m.name)), ...(m.service ? ["from:" + m.service] : [])];

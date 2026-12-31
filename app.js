@@ -1,15 +1,13 @@
 import {buildAccounts} from "./accounts.js";
 import {auth, needsSetup} from "./auth.js";
-import {matches, parseWords, searchFor, sortCategory, suggestSenders, templateFor, TEMPLATES} from "./categories.js";
+import {parseWords, searchFor, sortCategory, suggestSenders, templateFor, TEMPLATES} from "./categories.js";
 import {Store} from "./db.js";
-import {demoInbox, fillDemo} from "./demo.js";
 import {CATEGORY_LIMIT, findCategory, Gmail, scan} from "./gmail.js";
 import {helperOn, ORIGINS, saveSites, setDaily, settings, syncHelper} from "./helper.js";
 import {LINKED_PAGE, toLinked} from "./linked.js";
 
 import {siteOf, tidy} from "./detector.js";
 import {isOpen, loginsFor, onVault, openForm, passwordsView, refresh as refreshVault} from "./passwords.js";
-import {openSession} from "./session.js";
 import {KINDS, Model, normalise} from "./model.js";
 
 const $ = id => document.getElementById(id);
@@ -31,14 +29,14 @@ const TABS = [
 
 const SETUP = needsSetup();
 
-let store, demo = false, me = null, labels = [], marks = [], scans = [], linked = [], websites = null, prefs = {}, accounts = [], cats = [], answers = [], extra = new Map();
+let store, me = null, labels = [], marks = [], scans = [], linked = [], websites = null, prefs = {}, accounts = [], cats = [], answers = [], extra = new Map();
 let cat = null, form = null, dropping = false;
 const model = new Model();
 let tab = "registered", open = null, histKind = "all", histMax = 200, job = null, gmail = null, said = null, forgetting = false;
 
 const day = t => new Date(t * 1000).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"});
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
-const compute = () => { accounts = buildAccounts(store.mail.values(), model, marks, linked, websites); if (!demo) saveSites(accounts, me); };
+const compute = () => { accounts = buildAccounts(store.mail.values(), model, marks, linked, websites); saveSites(accounts, me); };
 const statuses = () => new Map(accounts.map(a => [a.service, a.status]));
 
 async function load() {
@@ -103,16 +101,9 @@ const sorted = c => sortCategory(c, c.ids.map(stored).filter(Boolean), answers);
 const saveCats = async () => { cats = await store.all("cats"); };
 
 async function fillCategory(c) {
-  let ids, error;
-  if (demo) {
-    const hits = demoInbox().filter(m => matches(m, c.words));
-    for (const m of hits) { await store.add("extra", m); extra.set(m.id, m); }
-    ids = hits.map(m => m.id);
-  } else {
-    ({ids, error} = await findCategory(gmail, searchFor(c.words), stored,
-      async list => { for (const m of list) { await store.add("extra", m); extra.set(m.id, m); } },
-      p => { job = {running: true, pages: 0, ...p, category: c.name}; showJob(); }));
-  }
+  const {ids, error} = await findCategory(gmail, searchFor(c.words), stored,
+    async list => { for (const m of list) { await store.add("extra", m); extra.set(m.id, m); } },
+    p => { job = {running: true, pages: 0, ...p, category: c.name}; showJob(); });
   c.ids = [...new Set([...ids, ...c.ids])]; // keep emails found earlier
   c.full = ids.length >= CATEGORY_LIMIT;
   await store.add("cats", c); await saveCats();
@@ -122,7 +113,7 @@ async function searchCategory(c) {
   if (job?.running) { said = {text: "Wait for the current scan to finish."}; return draw(); }
   job = {running: true, step: "signin"}; said = null; showJob(); draw();
   let error = null;
-  try { if (!demo) await connect(); await fillCategory(c); } catch (e) { error = e.message; }
+  try { await connect(); await fillCategory(c); } catch (e) { error = e.message; }
   job = {running: false, error}; gmail = null; showJob(); draw();
 }
 async function saveForm() {
@@ -186,7 +177,6 @@ const start = () => navigator.locks.request("scan", {ifAvailable: true}, lock =>
 });
 async function fullScan() {
   if (job?.running) return;
-  if (demo) { said = {text: "This is the demo. Leave it to scan your own mail."}; return draw(); }
   job = {running: true, step: "signin"}; said = null; showJob(); draw();
   let error = null, stats = null, before = statuses(), drawn = Date.now();
   try {
@@ -255,7 +245,7 @@ function side(a, everywhere) {
   return `${st}<small>${a.sure ? "Confirmed" : "Likely"}</small><small>${a.last ? `Last seen ${day(a.last)}` : "No emails found"}</small>`;
 }
 const gmailLink = (q, text) => `<a href="https://mail.google.com/mail/?authuser=${encodeURIComponent(me ?? "")}#search/${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
-const subjectOf = e => e.id && !demo ? gmailLink(`in:anywhere from:${e.sso ? "google.com" : e.service} subject:"${e.subject.replace(/"/g, "")}"`, e.subject || "(no subject)") : esc(e.subject || "(no subject)");
+const subjectOf = e => e.id ? gmailLink(`in:anywhere from:${e.sso ? "google.com" : e.service} subject:"${e.subject.replace(/"/g, "")}"`, e.subject || "(no subject)") : esc(e.subject || "(no subject)");
 const WHERE = {junk: " in Spam", trash: " in Trash", mail: ""};
 const BY = {you: "Labelled by you", rule: "Known wording", model: "Learned guess", unsure: "", none: "", sso: "Signed in with Google"};
 function event(e) {
@@ -267,12 +257,12 @@ function event(e) {
 function detail(a) {
   const spamOnly = a.n > 0 && a.events.every(e => e.role === "junk"), b = (kind, text) => `<button class="btn" data-mark="${kind}" data-service="${esc(a.service)}">${text}</button>`;
   const named = !a.service.startsWith("app:");
-  const links = [named && !spamOnly && `<a href="https://${esc(a.service)}" target="_blank" rel="noopener noreferrer">Open ${esc(a.service)}</a>`, named && !demo && gmailLink("in:anywhere from:" + a.service, "See all its emails in Gmail"), a.status === "registered" && `<a href="https://www.google.com/search?q=${encodeURIComponent(`how to delete ${a.name} account`)}" target="_blank" rel="noopener noreferrer">How to delete it</a>`].filter(Boolean).join(" &nbsp; ");
+  const links = [named && !spamOnly && `<a href="https://${esc(a.service)}" target="_blank" rel="noopener noreferrer">Open ${esc(a.service)}</a>`, named && gmailLink("in:anywhere from:" + a.service, "See all its emails in Gmail"), a.status === "registered" && `<a href="https://www.google.com/search?q=${encodeURIComponent(`how to delete ${a.name} account`)}" target="_blank" rel="noopener noreferrer">How to delete it</a>`].filter(Boolean).join(" &nbsp; ");
   const newest = [...a.events].reverse(), about = newest.filter(e => e.kind !== "other"), rest = newest.filter(e => e.kind === "other");
   const site = named ? "" : `<label class="fld" for="web">Its website, so reminders and emails can be matched</label><div class="acts" style="margin-top:0"><input class="inp" style="width:260px" id="web" placeholder="example.com" autocomplete="off" spellcheck="false"><button class="btn" data-website="${esc(a.service)}">Save website</button></div>`;
   return `<div class="more"><p>${esc(a.reason)} ${links}</p>${site}<ol>${about.slice(0, 60).map(event).join("")}</ol>
     ${rest.length ? `<details${about.length ? "" : " open"}><summary>${plural(rest.length, "email")} not about an account</summary><ol>${rest.slice(0, 40).map(event).join("")}</ol></details>` : ""}
-    <div class="acts">${named && !demo && a.status !== "deleted" ? `${loginsFor(a.service).map(l => `<button class="btn main" data-vault="open" data-id="${esc(l.id)}">Open and fill ${esc(l.username)}</button>`).join("") || `<button class="btn main" data-opensite="${esc(a.service)}">Open site</button><button class="btn" data-addlogin="${esc(a.service)}">Save its password</button>`}` : ""}${a.status !== "registered" ? b("registered", "Mark as registered") : ""}${a.status !== "deleted" ? b("deleted", "Mark as deleted") : ""}${a.status !== "ignored" ? b("ignored", "Hide") : ""}${a.marked ? b("auto", "Undo my marks") : ""}</div></div>`;
+    <div class="acts">${named && a.status !== "deleted" ? `${loginsFor(a.service).map(l => `<button class="btn main" data-vault="open" data-id="${esc(l.id)}">Open and fill ${esc(l.username)}</button>`).join("") || `<button class="btn main" data-opensite="${esc(a.service)}">Open site</button><button class="btn" data-addlogin="${esc(a.service)}">Save its password</button>`}` : ""}${a.status !== "registered" ? b("registered", "Mark as registered") : ""}${a.status !== "deleted" ? b("deleted", "Mark as deleted") : ""}${a.status !== "ignored" ? b("ignored", "Hide") : ""}${a.marked ? b("auto", "Undo my marks") : ""}</div></div>`;
 }
 function rows(list, everywhere) {
   const r = range();
@@ -323,27 +313,27 @@ function dataView() {
     <li class="ev look"><span class="k k-other">By hand</span><div><strong>Places the app can't read</strong><span class="by">${out("https://account.apple.com", "Sign in with Apple")}, ${out("https://myaccount.google.com/device-activity", "devices signed in to Google")}, passwords saved in your browser, and any other email addresses you use.</span></div></li></ol></div>
     <div class="note">While you browse</div><div class="sheet card"><h3>Website reminders</h3>
     <p>On login and sign-up pages, shows if you already have an account and how you signed in. Also marks the toolbar icon. Chrome will ask to let the extension read the sites you visit. It uses only the site's name and whether there is a login form, and nothing leaves this browser.</p>
-    <div class="acts">${demo ? "<span>Not available in the demo.</span>" : `<button class="btn${prefs.helper ? "" : " main"}" data-helper="${prefs.helper ? "" : 1}">${prefs.helper ? "Turn off reminders" : "Turn on reminders"}</button>${prefs.muted?.length ? `<button class="btn" data-unmute>Show again on ${plural(prefs.muted.length, "muted site")}</button>` : ""}`}</div></div>
+    <div class="acts"><button class="btn${prefs.helper ? "" : " main"}" data-helper="${prefs.helper ? "" : 1}">${prefs.helper ? "Turn off reminders" : "Turn on reminders"}</button>${prefs.muted?.length ? `<button class="btn" data-unmute>Show again on ${plural(prefs.muted.length, "muted site")}</button>` : ""}</div></div>
     <div class="sheet card" style="margin-top:22px"><h3>Daily check</h3><p>Reads new Gmail once a day while Chrome is open, and shows a number on the icon when it finds something.${prefs.daily && !scan ? " It starts after your first full scan." : ""}</p>
-    <div class="acts">${demo ? "<span>Not available in the demo.</span>" : `<button class="btn${prefs.daily ? "" : " main"}" data-daily="${prefs.daily ? "" : 1}">${prefs.daily ? "Turn off daily check" : "Turn on daily check"}</button>`}</div></div>`;
+    <div class="acts"><button class="btn${prefs.daily ? "" : " main"}" data-daily="${prefs.daily ? "" : 1}">${prefs.daily ? "Turn off daily check" : "Turn on daily check"}</button></div></div>`;
   return looked + `${scans.length ? `<div class="note">Each scan reads only emails it has not read before.</div><div class="sheet hist"><ol>${scans.slice(0, 100).map(s => `<li class="ev" style="grid-template-columns:104px 1fr"><time>${day(s.date)}</time><div><span class="k">${s.error ? "Stopped early" : s.daily ? "Daily check" : "Finished"}</span>${s.error ? ` <em>${esc(s.error)}</em>` : ` <em>${plural(s.read, "new email")} read</em>`}${say(s.registered, "Newly registered")}${say(s.deleted, "Newly deleted")}${say(s.check, "Needs checking")}</div></li>`).join("")}</ol></div>` : ""}
     <div class="note"></div><div class="sheet more" style="padding-top:18px"><strong>Apps linked to your Google Account</strong><p>${linked.length ? `${plural(linked.length, "app")} added.` : "Finds apps where you use Sign in with Google, even if they never emailed you."} Google has no way for apps to fetch this list, so you bring it here.</p>
       <p>Open <a href="${LINKED_PAGE}" target="_blank" rel="noopener noreferrer">your linked apps</a>, scroll to the end, then click the Account Finder icon in the toolbar and choose Add these apps. If that finds nothing, copy the names and paste them here, one per line.</p>
       <label class="fld" for="paste">Names of linked apps</label><textarea class="inp" id="paste" rows="3"></textarea>
       <div class="acts"><button class="btn" data-addlinked>Add names</button>${linked.length ? `<button class="btn" data-droplinked>Remove linked apps</button>` : ""}</div></div>
     <div class="note"></div><div class="sheet more" style="padding-top:18px"><strong>What the app has learned</strong><p>${labels.length ? `${plural(labels.length, "answer")} from you, kept in this browser.` : "Nothing yet. Label an email to teach it."}</p>${labels.length ? `<button class="btn" data-unlearn>Forget my answers</button>` : ""}</div>
-    <div class="note"></div><div class="sheet more" style="padding-top:18px"><strong>${demo ? "Demo" : esc(me ?? "Your data")}</strong><p>${forgetting ? "Delete all results, marks and answers, and disconnect from Google? Your email is not touched, and saved passwords stay." : "Results are stored only in this browser."}</p><div class="acts">${forgetting ? `<button class="btn" data-forget>Delete everything</button><button class="btn" data-keep>Keep</button>` : `<button class="btn" data-askforget>${demo ? "Leave demo" : "Delete results and disconnect"}</button>`}</div></div>`;
+    <div class="note"></div><div class="sheet more" style="padding-top:18px"><strong>${esc(me ?? "Your data")}</strong><p>${forgetting ? "Delete all results, marks and answers, and disconnect from Google? Your email is not touched, and saved passwords stay." : "Results are stored only in this browser."}</p><div class="acts">${forgetting ? `<button class="btn" data-forget>Delete everything</button><button class="btn" data-keep>Keep</button>` : `<button class="btn" data-askforget>Delete results and disconnect</button>`}</div></div>`;
 }
 function intro() {
   const ready = !SETUP;
   return blank("Find the accounts tied to your Gmail", "The app searches all your mail, including Spam and Trash, for sign-up, sign-in, password reset and account deletion emails.",
     `<ul class="facts"><li>It only reads. It can't send, change or delete email.</li><li>It downloads the sender, subject and date of matching emails, not their text.</li><li>Everything stays in this browser. The app has no server.</li></ul>` +
     (ready ? "" : `<p><strong>Not connected to Google yet.</strong> Add your client ID to manifest.json. The steps are in README.md.</p>`) +
-    `<div class="acts"><button class="btn main" data-start${ready ? "" : " disabled"}>Connect Gmail and scan</button><button class="btn" data-demo>See a demo</button></div><p style="margin-top:20px">Only want saved passwords? You can set that up without Gmail.</p><button class="btn" data-vaulttab>Set up passwords</button>`);
+    `<div class="acts"><button class="btn main" data-start${ready ? "" : " disabled"}>Connect Gmail and scan</button></div><p style="margin-top:20px">Only want saved passwords? You can set that up without Gmail.</p><button class="btn" data-vaulttab>Set up passwords</button>`);
 }
 function draw() {
   const empty = !accounts.length && !scans.length && !["scans", "vault"].includes(tab);
-  $("who").textContent = demo ? "Demo with made-up data" : me ?? "";
+  $("who").textContent = me ?? "";
   $("export").hidden = $("scan").hidden = $("ask").hidden = empty;
   $("said").innerHTML = said ? `<div class="said">${esc(said.text)}${said.undo || said.undoAnswer ? `<button data-undo>Undo</button>` : ""}</div>` : "";
   const view = $("view");
@@ -354,12 +344,12 @@ function draw() {
   if (q) {
     const hit = accounts.filter(a => (a.name + " " + a.service).toLowerCase().includes(q)), of = s => hit.filter(a => a.status === s);
     const names = l => esc(l.slice(0, 4).map(a => a.name).join(", ") + (l.length > 4 ? ` and ${l.length - 4} more` : "")), reg = of("registered"), chk = of("check"), del = of("deleted");
-    $("answer").innerHTML = reg.length ? `Yes: ${names(reg)}.` : chk.length ? `Not clear for ${names(chk)}. Open it to see why.` : del.length ? `Not any more. Deleted: ${names(del)}.` : hit.length ? `Probably not. ${names(hit)} emails you, with no sign of an account.` : `No account emails from “${esc(q)}”.${demo ? "" : " " + gmailLink("in:anywhere " + q, "Search Gmail for it")}`;
+    $("answer").innerHTML = reg.length ? `Yes: ${names(reg)}.` : chk.length ? `Not clear for ${names(chk)}. Open it to see why.` : del.length ? `Not any more. Deleted: ${names(del)}.` : hit.length ? `Probably not. ${names(hit)} emails you, with no sign of an account.` : `No account emails from “${esc(q)}”. ${gmailLink("in:anywhere " + q, "Search Gmail for it")}`;
     view.innerHTML = `<div class="note"></div>` + (hit.length ? rows(hit, true) : ""); return;
   }
   $("answer").textContent = "";
   if (tab === "history") { view.innerHTML = history(); return; }
-  if (tab === "vault") { view.innerHTML = `<div class="note"></div>` + (demo ? blank("Not available in the demo", "Leave the demo under Data to save real passwords.") : passwordsView()); return; }
+  if (tab === "vault") { view.innerHTML = `<div class="note"></div>` + passwordsView(); return; }
   if (tab === "scans") { view.innerHTML = dataView(); return; }
   const text = TABS.find(t => t[0] === tab)[2];
   if (tab === "cats") { view.innerHTML = `<div class="note"><span>${text}</span></div>` + catsView(); return; }
@@ -380,15 +370,14 @@ function exportCsv() {
 }
 async function forget() {
   await store.clear();
-  if (!demo) { await chrome.storage.local.set({sites: {}, muted: []}); await setDaily(false); chrome.action.setBadgeText({text: ""}); }
-  if (!demo && !SETUP) {
+  await chrome.storage.local.set({sites: {}, muted: []}); await setDaily(false); chrome.action.setBadgeText({text: ""});
+  if (!SETUP) {
     try {
       const token = await auth.token();
       await fetch("https://oauth2.googleapis.com/revoke", {method: "POST", mode: "no-cors", body: new URLSearchParams({token})});
       await auth.drop(token);
     } catch { /* already signed out */ }
   }
-  if (demo) { demo = false; store.db.close(); store = await Store.open(); }
   said = null; forgetting = false; open = null; tab = "registered"; job = null; $("q").value = "";
 }
 const find = id => accounts.flatMap(a => a.events).find(e => e.id === id);
@@ -409,7 +398,7 @@ document.addEventListener("change", async ev => {
   await teach([find(t.dataset.teach)], t.value); draw();
 });
 document.addEventListener("click", async ev => {
-  const t = ev.target.closest("button[data-tab],[data-open],[data-mark],[data-hist],[data-morehist],[data-start],[data-demo],[data-label],[data-undo],[data-pause],[data-askforget],[data-forget],[data-keep],[data-unlearn],[data-vault],[data-vaulttab],[data-opensite],[data-addlogin],[data-helper],[data-daily],[data-unmute],[data-website],[data-addlinked],[data-droplinked],[data-cat],[data-newcat],[data-editcat],[data-idea],[data-savecat],[data-cancelcat],[data-answer],[data-addsender],[data-refind],[data-askdropcat],[data-dropcat],[data-keepcat]"); if (!t) return;
+  const t = ev.target.closest("button[data-tab],[data-open],[data-mark],[data-hist],[data-morehist],[data-start],[data-label],[data-undo],[data-pause],[data-askforget],[data-forget],[data-keep],[data-unlearn],[data-vault],[data-vaulttab],[data-opensite],[data-addlogin],[data-helper],[data-daily],[data-unmute],[data-website],[data-addlinked],[data-droplinked],[data-cat],[data-newcat],[data-editcat],[data-idea],[data-savecat],[data-cancelcat],[data-answer],[data-addsender],[data-refind],[data-askdropcat],[data-dropcat],[data-keepcat]"); if (!t) return;
   const d = t.dataset, focus = s => document.querySelector(s)?.focus({preventScroll: true});
   if (d.tab) { tab = d.tab; $("q").value = ""; open = null; said = null; histMax = 200; draw(); focus(`[data-tab="${tab}"]`); }
   else if (d.open) { open = open === d.open ? null : d.open; draw(); focus(`[data-open="${CSS.escape(d.open)}"]`); }
@@ -460,21 +449,15 @@ document.addEventListener("click", async ev => {
   else if ("morehist" in d) { histMax += 400; draw(); }
   else if ("pause" in d) { if (gmail) gmail.stopped = true; }
   else if ("start" in d) start();
-  else if ("demo" in d) await startDemo();
-  else if ("askforget" in d) { if (job?.running) { said = {text: "Pause the scan first."}; } else if (demo) { await forget(); await load(); return; } else forgetting = true; draw(); }
+  else if ("askforget" in d) { if (job?.running) { said = {text: "Pause the scan first."}; } else forgetting = true; draw(); }
   else if ("keep" in d) { forgetting = false; draw(); }
   else if ("forget" in d) { await forget(); await load(); showJob(); }
 });
 
-async function startDemo() {
-  store.db.close(); demo = true; store = await Store.open("account-finder-demo"); await store.clear(); await fillDemo(store); await load();
-}
 /** Follow a request from the popup, such as #tab=deleted&open=kitebox.io or #do=scan. */
 async function follow() {
   const to = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
   history_clear();
-  if (to.do === "demo" && !accounts.length && !scans.length) return startDemo();
-  if (to.do === "leave" && demo) { await forget(); return load(); }
   if (to.do === "scan" && !SETUP && !job?.running) return start();
   if (!TABS.some(t => t[0] === to.tab)) return;
   tab = to.tab; open = to.open ?? null; said = null; form = null; $("q").value = ""; draw();
@@ -495,6 +478,6 @@ document.addEventListener("visibilitychange", async () => {
 });
 window.addEventListener("hashchange", () => { if (location.hash.length > 1) follow(); });
 
-({store, demo} = await openSession());
+store = await Store.open();
 await load();
 if (location.hash.length > 1) await follow();
