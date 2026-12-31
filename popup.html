@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Account Finder</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header><h1>Account Finder</h1><button class="plain" id="full">Open full view</button></header>
+<div id="site"></div>
+<div class="find" id="find" hidden>
+  <label for="q">Do I have an account at…</label>
+  <input id="q" type="search" placeholder="Type a company or website" autocomplete="off" spellcheck="false">
+  <p id="answer" role="status"></p>
+</div>
+<main id="view"></main>
+<footer id="foot" hidden><span id="when"></span><button class="btn main" id="scan">Scan again</button></footer>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

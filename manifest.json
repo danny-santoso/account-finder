@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Account Finder",
+  "version": "1.9.0",
+  "description": "Find every account registered to your Gmail, including deleted ones. Works entirely inside your browser.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1j8hnDnwQOd6zWJPcRlreMWSg02jMHCryCrtCuAcQ4jEHH/UxFiSdP+lj8mQgw2cy0kGxNQ+7dBcuqy9gtvZO5kfTJfaecChcwiUS4LiTOKmJDngRpNI+vt8t0k44TV5+Sf31XNuwxYM1uNrNlyH3RCfzm21qPRq+YrEZqDcXjzX8chH8laqFhSq1b2Gj42IVgwfox1v1yyFS4+MuuMnJ0TSAQpUG0lW9o27XfbBHSMBbKMo+3BoXZ95YnI7YeTTzx5XLedzDlOQcTLEMzMtquj6gVt/gL06Vp5pSeWIyjQ5VIWJMuMxlIAreNi4cql5g/uwjsT7NdkubY6MyUfwQwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "identity",
+    "activeTab",
+    "scripting",
+    "storage",
+    "alarms"
+  ],
+  "action": {
+    "default_title": "Account Finder",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "oauth2": {
+    "client_id": "PASTE_YOUR_CLIENT_ID.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/gmail.readonly"
+    ]
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://gmail.googleapis.com https://oauth2.googleapis.com; base-uri 'none'; form-action 'none'"
+  },
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
+}

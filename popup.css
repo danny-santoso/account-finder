@@ -1,0 +1,40 @@
+body { width: 380px; display: flex; flex-direction: column; max-height: 590px; }
+header { padding: 16px 20px 12px; justify-content: space-between; flex-wrap: nowrap; }
+.plain { background: none; border: 0; padding: 4px 0; color: var(--focus); font-weight: 700; }
+.plain:hover { text-decoration: underline; }
+#site:not(:empty) { padding: 0 16px; }
+.here { width: 100%; text-align: left; border: 0; border-radius: 24px; background: var(--clay); box-shadow: var(--puff-s); padding: 12px 20px; }
+.here.registered span { color: var(--live); } .here.check span { color: var(--check); }
+.here.linked .btn { display: block; width: 100%; margin-top: 12px; }
+.here:disabled { color: inherit; cursor: default; }
+.here strong { display: block; font-size: 16px; } .here span { font-size: 14px; font-weight: 700; color: var(--soft); }
+.find { padding: 16px 16px 0; }
+.find label { display: block; font-size: 20px; font-weight: 900; letter-spacing: -.01em; margin: 0 4px 8px; }
+.find input { font-size: 16px; font-weight: 600; padding: 11px 18px; border-radius: 22px; }
+.find p { margin: 10px 6px 0; color: var(--soft); font-size: 14px; font-weight: 700; } .find p:empty { display: none; }
+/* Room on every side, so the scroll area does not cut the shadows off. */
+main { padding: 14px 16px 18px; overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
+.tile { border: 0; background: var(--clay); border-radius: 26px; text-align: left; padding: 12px 18px 11px; box-shadow: var(--puff-s); font-weight: 700; line-height: 1.25; transition: box-shadow .15s; }
+.tile b { display: block; font-size: 28px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile:hover { box-shadow: var(--puff); } .tile:active { box-shadow: var(--dent); }
+.tile.registered b { color: var(--live); } .tile.check b { color: var(--check); } .tile.resets b { color: var(--reset); } .tile.deleted b { color: var(--gone); }
+.slab { background: var(--clay); box-shadow: var(--puff-s); border-radius: 26px; padding: 6px; }
+.line { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 14px; text-align: left; background: none; border: 0; border-radius: 20px; padding: 8px 14px; font-weight: 700; }
+.line:hover { background: var(--hover); }
+label.line { cursor: pointer; } .line input { width: 18px; height: 18px; accent-color: var(--main); flex: none; }
+.wide { width: 100%; margin-top: 16px; }
+.line b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.line .nm { min-width: 0; font-weight: 500; } .line .side { text-align: right; font-size: 13px; color: var(--soft); flex: none; }
+.back { padding: 0 6px 10px; display: flex; gap: 14px; align-items: baseline; } .back strong { font-size: 17px; }
+.start { background: var(--clay); box-shadow: var(--puff-s); border-radius: 28px; padding: 22px; } .start h2 { font-size: 21px; font-weight: 900; line-height: 1.2; margin: 0 0 8px; } .start p { color: var(--soft); margin: 0 0 16px; } .start p:last-child { margin: 0; }
+.start .btn { display: block; width: 100%; margin-top: 12px; padding: 12px; }
+footer { display: flex; justify-content: space-between; align-items: center; padding: 4px 16px 16px 22px; color: var(--soft); font-size: 14px; font-weight: 600; }
+.news { padding: 12px 18px; margin-bottom: 18px; font-size: 14px; } .news p { margin: 2px 0; overflow-wrap: anywhere; }
+main { scrollbar-width: thin; scrollbar-color: var(--tube-gone) transparent; }
+p.check { margin: 0 6px 12px; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
+#login { margin-bottom: 14px; } #site .here + .here { margin-top: 12px; }
+.pair { display: flex; align-items: center; } .pair .line { flex: 1; min-width: 0; } .pair .plain { font-size: 13px; padding: 4px 12px 4px 0; }
+.unlock { padding: 14px 18px; } .unlock p { margin: 0 0 10px; font-size: 14px; overflow-wrap: anywhere; } .unlock .bad { color: var(--reset); font-weight: 700; margin: 8px 0 0; } .bad:empty { display: none; }
+.unlock input { width: 100%; border: 0; border-radius: 18px; padding: 10px 16px; background: var(--well); box-shadow: var(--dent); } .unlock .wide { margin-top: 12px; }
+.fill { margin-top: 0; overflow-wrap: anywhere; } .fill + .fill { margin-top: 10px; }

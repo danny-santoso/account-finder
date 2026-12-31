@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Account Finder</title>
+<link rel="icon" href="icons/48.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Account Finder</h1><span class="who" id="who"></span>
+    <button class="btn" id="export" hidden>Export CSV</button>
+    <button class="btn main" id="scan" hidden>Scan again</button>
+  </header>
+  <div id="job" role="status"></div>
+  <div id="said" role="status"></div>
+  <section class="ask" id="ask" hidden>
+    <label for="q">Do I have an account at…</label>
+    <input id="q" type="search" placeholder="Type a company or website" autocomplete="off" spellcheck="false">
+    <p class="answer" id="answer" role="status"></p>
+  </section>
+  <nav id="tabs" role="tablist" aria-label="Views"></nav>
+  <main id="view"></main>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
