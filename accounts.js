@@ -1,5 +1,5 @@
 // Combines stored mail, linked apps, the model and the user's own marks into the list of accounts.
-import {appFor, assess, flat, ssoApp} from "./detector.js";
+import {appFor, assess, flat, ssoApp, welcomesElsewhere} from "./detector.js";
 
 export function buildAccounts(mail, model, marks, linked = [], websites = null) {
   const groups = new Map(), list = [], sites = new Map(), moved = new Map();
@@ -41,8 +41,14 @@ export function buildAccounts(mail, model, marks, linked = [], websites = null) 
       if (m.sso && c.by !== "you") Object.assign(e, {kind: "signin", by: "sso"});
       // The body search found a deletion phrase, but the subject does not say so.
       if (m.body && c.by !== "you" && ["other", "unsure", "closing"].includes(c.kind)) Object.assign(e, {kind: "unsure", by: "unsure", guess: "deleted", hint: "Mentions a deleted account in the text"});
+      if (e.kind === "registered" && c.by !== "you" && welcomesElsewhere(m.subject, g.service, name)) e.weak = true;
       return e;
     }).concat(g.marks).sort((a, b) => a.date - b.date);
+    // A course or group welcome is not a sign-up. Only the first one counts, as a hint, when there is no real sign-up
+    // email and nothing before it says the account was closed. So it never reopens a deleted account.
+    const mail = events.filter(e => e.role !== "junk"), firstWeak = mail.find(e => e.weak) ?? events.find(e => e.weak);
+    const keep = firstWeak && !mail.some(e => e.kind === "registered" && !e.weak || e.date <= firstWeak.date && (["deleted", "closing"].includes(e.kind) || e.guess === "deleted" && e.kind === "unsure"));
+    for (const e of events) if (e.weak && !(keep && e === firstWeak)) Object.assign(e, {kind: "other", hint: "Welcomes you to something on the site, not a new account"});
     const real = events.filter(e => e.kind !== "other" && e.kind !== "unsure");
     const doubt = events.filter(e => e.kind === "unsure"), trustedDoubt = doubt.filter(e => e.role !== "junk");
     const evidence = real.concat(trustedDoubt.filter(e => e.guess === "deleted").map(e => ({...e, kind: "maybe_deleted"})));
