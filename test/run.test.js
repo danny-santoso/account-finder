@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {buildAccounts} from "../accounts.js";
 import {applyRules, assess, parseFrom, sameEmail, serviceOf, welcomesElsewhere} from "../detector.js";
-import {findCategory, Gmail, scan, toRecord} from "../gmail.js";
-import {CategoryModel, matches, parseWords, searchFor, sortCategory, suggestSenders, templateFor} from "../categories.js";
+import {Gmail, scan, toRecord} from "../gmail.js";
+import {findLetters, senders, unsubscribeFrom, unsubscribePage} from "../newsletters.js";
 import {reminder, siteList, syncHelper} from "../helper.js";
 import {fetchLinked} from "../autolinked.js";
 import {isLinkedPage, pasted, toLinked} from "../linked.js";
@@ -161,32 +161,27 @@ test("scan follows every page, survives rate limits and expired tokens, and resu
   globalThis.fetch = real;
 });
 
-test("categories: search text cannot break out of its quotes", () => {
-  assert.deepEqual(parseWords('Flight, "boarding pass"), flight, from:Kite.io, from:a b, x'), ["flight", "boarding pass", "from:kite.io"]);
-  assert.equal(searchFor(["flight", "boarding pass", "from:kite.io"]), '{subject:"flight" subject:"boarding pass" from:kite.io}');
-  assert.equal(templateFor("my flights").name, "Flights");
+test("newsletters: only safe unsubscribe links are used", () => {
+  assert.deepEqual(unsubscribeFrom("<mailto:stop@news.io?subject=Stop%20me>, <https://news.io/u?a=1&b=2>"), {to: "stop@news.io", subject: "Stop me", url: "https://news.io/u?a=1&b=2"});
+  assert.deepEqual(unsubscribeFrom("<https://news.io/\r\n u>"), {url: "https://news.io/u"});
+  for (const bad of ["<http://news.io/u>", "<javascript:alert(1)>", "<https://you:pw@news.io/>", "<mailto:a@b.io,c@d.io>", "<mailto:%>", "https://news.io", "", undefined]) assert.deepEqual(unsubscribeFrom(bad), {}, String(bad));
+  const draft = new URL(unsubscribePage({to: "stop@news.io", subject: "a&to=x@y.z"}, "me@gmail.com"));
+  assert.equal(draft.host, "mail.google.com"); assert.deepEqual(draft.searchParams.getAll("to"), ["stop@news.io"]); assert.equal(draft.searchParams.get("su"), "a&to=x@y.z");
 });
 
-test("categories: learns from answers, per category", () => {
-  const c = {key: "k", name: "Climbing", words: ["climbing", "gym"], template: null, ids: []};
-  const m = (id, service, subject, role = "mail") => ({id, service, name: service, subject, date: Number(id), role});
-  const mail = [m("1", "wall.com", "Your climbing session is booked"), m("2", "spam.top", "Climbing gym invoice", "junk"), m("3", "shop.com", "Climbing shoes sale 20% off"), m("4", "shop.com", "Climbing ropes sale 30% off"), m("5", "wall.com", "Your climbing pass expires")];
-  assert.deepEqual(sortCategory(c, mail, []).inside.map(x => x.id), ["5", "4", "3", "1"]); // untaught: every match except spam
-  const no = [{cat: "k", id: "3", ...mail[2], yes: false}];
-  assert.deepEqual(sortCategory(c, mail, no).inside.map(x => x.id), ["5", "1"]); // one answer removes its twin
-  assert.equal(sortCategory({...c, key: "other"}, mail, no).inside.length, 4);
-  assert.deepEqual(suggestSenders(c, [...no, {cat: "k", id: "1", ...mail[0], yes: true}]), ["wall.com"]);
-});
-
-test("categories: stored mail is not fetched again, and people are included", async () => {
-  const real = globalThis.fetch; let gets = 0;
-  globalThis.fetch = async url => { const u = new URL(url), ok = b => new Response(JSON.stringify(b));
-    if (u.pathname.endsWith("/messages")) return ok(u.searchParams.get("pageToken") ? {messages: [{id: "c"}]} : {messages: [{id: "a"}, {id: "b"}], nextPageToken: "2"});
-    gets++; return ok({id: u.pathname.split("/").at(-1), internalDate: "1700000000000", labelIds: [], payload: {headers: [{name: "From", value: "Maya <maya@gmail.com>"}, {name: "Subject", value: "Fwd: flight"}]}}); };
-  const saved = [];
-  const r = await findCategory(new Gmail({token: async () => "t"}, {unitsPerMinute: 1e9}), "q", id => id === "a", async l => saved.push(...l), () => {});
-  globalThis.fetch = real;
-  assert.deepEqual(r.ids, ["a", "b", "c"]); assert.equal(gets, 2); assert.equal(saved[0].name, "Maya");
+test("newsletters: reads each email once, groups senders, and notices who keeps sending", async () => {
+  const real = globalThis.fetch, D = 86400, asks = []; let gets = 0;
+  const box = {a: ["News <hi@news.io>", "<https://news.io/old>", 10], b: ["News <hi@news.io>", "<https://news.io/new>", 20], c: ["Shop <x@shop.io>", "<mailto:off@shop.io>", 15], d: ["Maya <maya@gmail.com>", null, 16]};
+  globalThis.fetch = async url => { const u = new URL(url), ok = b => new Response(JSON.stringify(b)), id = u.pathname.split("/").at(-1);
+    if (id === "messages") { asks.push(u.searchParams.get("q")); return ok({messages: Object.keys(box).map(id => ({id}))}); }
+    gets++; const [from, un, day] = box[id];
+    return ok({id, internalDate: String(day * D * 1000), payload: {headers: [{name: "From", value: from}, ...(un ? [{name: "List-Unsubscribe", value: un}] : [])]}}); };
+  const saved = new Map(), run = () => findLetters(new Gmail({token: async () => "t"}, {unitsPerMinute: 1e9}), id => saved.has(id), async l => saved.set(l.id, l), () => {});
+  await run(); await run(); globalThis.fetch = real;
+  assert.equal(gets, 4); assert.match(asks[0], /-in:spam/); assert.deepEqual(saved.get("d"), {id: "d", skip: 1});
+  const list = senders([...saved.values()], {"hi@news.io": 12 * D, "x@shop.io": 14 * D});
+  assert.deepEqual(list.map(l => [l.address, l.n, l.still]), [["hi@news.io", 2, true], ["x@shop.io", 1, false]]);
+  assert.equal(list[0].url, "https://news.io/new");
 });
 
 test("linked apps: names are cleaned, merged with known sites, and never reopen a deleted account", () => {

@@ -70,9 +70,11 @@ export class Gmail {
     } while (pageToken && seen < limit);
   }
 
-  async message(id, me, convert = toRecord) {
-    const m = await this.get("messages/" + id, {format: "metadata", metadataHeaders: ["From", "Subject", "List-Unsubscribe"]}, COST.get);
-    return m ? convert(m, me) : {id, skip: 1};
+  headers(id, names) { return this.get("messages/" + id, {format: "metadata", metadataHeaders: names}, COST.get); }
+
+  async message(id, me) {
+    const m = await this.headers(id, ["From", "Subject", "List-Unsubscribe"]);
+    return m ? toRecord(m, me) : {id, skip: 1};
   }
 }
 
@@ -88,37 +90,6 @@ export function toRecord(m, me) {
   return {id: m.id, service: s.service, name: s.name, date: Math.floor(m.internalDate / 1000), subject: tidy(head.subject).slice(0, 300),
     ...(/@(?:privaterelay\.appleid|private\.icloud)\.com$/.test(address) && {via: "Apple"}),
     role: labels.includes("SPAM") ? "junk" : labels.includes("TRASH") ? "trash" : "mail"};
-}
-
-/** For categories the user asked for: any sender counts, including people who forward a ticket. */
-function toCategoryRecord(m, me) {
-  const head = {}, labels = m.labelIds ?? [];
-  for (const h of m.payload?.headers ?? []) head[h.name.toLowerCase()] = h.value;
-  const {display, address} = parseFrom(head.from), s = serviceOf(address, display);
-  return {id: m.id, service: s?.service ?? unhide(address), name: s?.name ?? (display || address), date: Math.floor(m.internalDate / 1000), subject: tidy(head.subject).slice(0, 300),
-    role: labels.includes("SPAM") ? "junk" : labels.includes("TRASH") ? "trash" : "mail"};
-}
-
-export const CATEGORY_LIMIT = 1000;
-/** Find a category's emails, newest first. known(id) returns a stored email, so nothing is read twice. */
-export async function findCategory(gmail, q, known, save, progress) {
-  const ids = [];
-  for await (const page of gmail.pages(q, CATEGORY_LIMIT)) { ids.push(...page); progress({step: "search", found: ids.length}); }
-  const queue = ids.filter(id => !known(id)), total = queue.length;
-  let next = 0, done = 0, batch = [];
-  const flush = async () => { const b = batch; batch = []; if (b.length) await save(b); };
-  const worker = async () => {
-    while (next < queue.length) {
-      const m = await gmail.message(queue[next++], null, toCategoryRecord);
-      if (!m.skip) batch.push(m);
-      if (batch.length >= 40) await flush();
-      progress({step: "read", done: ++done, total});
-    }
-  };
-  const results = await Promise.allSettled(Array.from({length: 6}, worker));
-  await flush();
-  const failed = results.find(x => x.status === "rejected");
-  return {ids, error: failed?.reason};
 }
 
 /** since (seconds): only look at mail that arrived after it, for the daily check. */

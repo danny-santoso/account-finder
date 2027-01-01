@@ -19,7 +19,7 @@ const LISTS = [["registered", "Registered"], ["check", "Needs checking"], ["rese
 const go = async to => { await openFullView(to); window.close(); };
 
 const store = await Store.open(), model = new Model();
-const [labels, marks, scans, linked, cats] = await Promise.all(["labels", "marks", "scans", "linked", "cats"].map(t => store.all(t)));
+const [labels, marks, scans, linked] = await Promise.all(["labels", "marks", "scans", "linked"].map(t => store.all(t)));
 model.train(labels);
 const accounts = buildAccounts(store.mail.values(), model, marks, linked, await store.meta("websites")), empty = !accounts.length && !scans.length;
 const news = await store.meta("news"), reminders = await helperOn();
@@ -68,7 +68,7 @@ function draw() {
   const fresh = say("registered", "New accounts") + say("deleted", "Now deleted") + say("check", "Needs checking") + (news?.error ? `<p>The daily check stopped. Scan again to sign in to Google.</p>` : "");
   view.innerHTML = (fresh ? `<div class="slab news">${fresh}</div>` : "") + `<div class="tiles">${LISTS.map(([id, name]) => `<button class="tile ${id}" data-list="${id}"><b>${pick(id).length}</b>${name}</button>`).join("")}</div><div class="slab">` +
     (unsure ? `<button class="line" data-tab="teach"><span>Unsure emails to label</span><b>${unsure}</b></button>` : "") +
-    `<button class="line" data-tab="cats"><span>Categories</span><b>${cats.length}</b></button><button class="line" ${hasVault ? `data-list="vault"` : `data-tab="vault"`}><span>Passwords</span><b>${vault ? vault.length : hasVault ? "Locked" : "Off"}</b></button><button class="line" data-tab="scans"><span>Website reminders</span><b>${reminders ? "On" : "Off"}</b></button></div>`;
+    `<button class="line" ${hasVault ? `data-list="vault"` : `data-tab="vault"`}><span>Passwords</span><b>${vault ? vault.length : hasVault ? "Locked" : "Off"}</b></button><button class="line" data-tab="scans"><span>Website reminders</span><b>${reminders ? "On" : "Off"}</b></button></div>`;
 }
 
 const openFor = service => { const l = vault?.find(x => x.host === service || x.host.endsWith("." + service)); return l ? {id: l.id} : {service}; };

@@ -3,13 +3,14 @@ const ask = req => new Promise((ok, no) => { req.onsuccess = () => ok(req.result
 
 export class Store {
   static async open(name = "account-finder") {
-    const req = indexedDB.open(name, 5);
+    const req = indexedDB.open(name, 7);
     req.onupgradeneeded = () => {
       const db = req.result, make = (t, o) => db.objectStoreNames.contains(t) || db.createObjectStore(t, o); // keeps results from older versions
       make("mail", {keyPath: "id"});
-      make("extra", {keyPath: "id"}); // emails found only for a category
-      for (const t of ["labels", "marks", "scans", "linked", "cats", "answers"]) make(t, {keyPath: "key", autoIncrement: true});
+      for (const t of ["labels", "marks", "scans", "linked"]) make(t, {keyPath: "key", autoIncrement: true});
+      make("letters", {keyPath: "id"}); // newsletters: sender, date and unsubscribe link
       make("meta");
+      for (const t of ["extra", "cats", "answers"]) if (db.objectStoreNames.contains(t)) db.deleteObjectStore(t); // erase what the removed Categories feature stored
       if (db.objectStoreNames.contains("logins")) db.deleteObjectStore("logins"); // erase logins imported by versions before 1.8
     };
     const s = new Store();

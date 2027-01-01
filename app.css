@@ -77,10 +77,12 @@ input::placeholder { color: var(--soft); opacity: 1; }
 /* Tabs: a groove with one raised key */
 nav { display: flex; gap: 2px; flex-wrap: wrap; padding: 7px; background: var(--well); box-shadow: var(--dent); border-radius: 26px; }
 nav button { background: none; border: 0; border-radius: 19px; padding: 8px 7px; color: var(--soft); font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+@media (min-width: 820px) { nav button { flex: 1 1 auto; } } /* fill the bar, but only while all tabs fit on one line */
 nav button:hover { color: var(--ink); }
 nav button[aria-selected=true] { color: var(--focus); background: var(--clay); box-shadow: var(--puff-s); }
 nav b { font-weight: inherit; margin-left: 5px; font-variant-numeric: tabular-nums; }
 .note { display: flex; gap: 6px 20px; flex-wrap: wrap; justify-content: space-between; color: var(--soft); font-weight: 600; padding: 18px 10px 14px; }
+.note + .note { padding-top: 0; }
 
 /* Slabs and rows */
 .sheet { background: var(--clay); box-shadow: var(--puff); border-radius: 26px; }
@@ -129,7 +131,6 @@ ol > .ev:first-child { border-top: 0; }
 .pick option { background: var(--clay); color: var(--ink); }
 .hist { padding: 12px 26px 20px; } .hist h3 { font-size: 18px; margin: 20px 0 6px; } .hist h3:first-child { margin-top: 8px; }
 .hist .ev { grid-template-columns: 104px 150px 170px 1fr; }
-.sheet .ev.cat { grid-template-columns: 104px 150px 1fr auto; }
 .sheet .ev.look { grid-template-columns: 90px 1fr; }
 .inp[style] { margin: 0; }
 details { margin-top: 12px; } summary { cursor: pointer; color: var(--soft); font-size: 14px; font-weight: 700; }
@@ -149,7 +150,7 @@ details.sheet { margin-top: 22px; padding-top: 16px; padding-bottom: 16px; }
   .axis { display: none; } .item:first-of-type { border-top: 0; }
   .row { grid-template-columns: 1fr auto; gap: 6px 14px; padding: 14px 18px; } .row .life { grid-column: 1 / -1; grid-row: 2; }
   .side { text-align: right; max-width: 150px; } .more, .hist, .card { padding-left: 18px; padding-right: 18px; }
-  .ev, .hist .ev, .sheet .ev.cat { grid-template-columns: 1fr; gap: 3px; }
+  .ev, .hist .ev { grid-template-columns: 1fr; gap: 3px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (prefers-contrast: more) { :root { --rule: var(--soft); } .sheet, .btn, .chips button, nav, .pick, .inp, .ask input, .find input, .tile, .here, .slab { outline: 1px solid var(--soft); } }
