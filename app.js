@@ -249,7 +249,7 @@ const pick = t => t === "quiet" ? accounts.filter(a => a.status === "registered"
 function lists() {
   const l = LISTS[HOME[tab] ?? tab];
   if (!l || tab === l[0][0] && !pick(l[1][0]).length && !(l[1][0] === "mail" && pick("ignored").length)) return "";
-  return `<div class="note"><div class="chips">${l.map(([id, name]) => `<button data-tab="${id}" aria-pressed="${tab === id}">${name}${id === "scans" ? "" : ` ${pick(id).length}`}</button>`).join("")}</div></div>`;
+  return `<div class="note"><div class="chips">${l.map(([id, name]) => `<button data-tab="${id}" aria-pressed="${tab === id}">${name}${id === "scans" ? "" : ` (${pick(id).length})`}</button>`).join("")}</div></div>`;
 }
 
 function teachView() {
@@ -311,7 +311,7 @@ function draw() {
   $("tabs").hidden = empty;
   if (empty) { view.innerHTML = job?.running ? "" : `<div class="note"></div>` + intro(); return; }
   const q = $("q").value.trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, "");
-  $("tabs").innerHTML = TABS.map(([id, name]) => `<button role="tab" aria-selected="${!q && (HOME[tab] ?? tab) === id}" data-tab="${id}">${name}${["history", "scans", "vault"].includes(id) || id === "letters" && !letters.length ? "" : `<b>${id === "letters" ? senders(letters, asked).filter(l => !l.asked || l.still).length : pick(id).length + (id === "check" ? doubts().length : 0)}</b>`}</button>`).join("");
+  $("tabs").innerHTML = TABS.map(([id, name]) => `<button role="tab" aria-selected="${!q && (HOME[tab] ?? tab) === id}" data-tab="${id}">${name}${["history", "scans", "vault"].includes(id) || id === "letters" && !letters.length ? "" : ` <b>(${id === "letters" ? senders(letters, asked).filter(l => !l.asked || l.still).length : pick(id).length + (id === "check" ? doubts().length : 0)})</b>`}</button>`).join("");
   if (q) {
     const hit = accounts.filter(a => (a.name + " " + a.service).toLowerCase().includes(q)), of = s => hit.filter(a => a.status === s);
     const names = l => esc(l.slice(0, 4).map(a => a.name).join(", ") + (l.length > 4 ? ` and ${l.length - 4} more` : "")), reg = of("registered"), chk = of("check"), del = of("deleted");

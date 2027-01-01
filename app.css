@@ -80,7 +80,7 @@ nav button { background: none; border: 0; border-radius: 19px; padding: 8px 7px;
 @media (min-width: 820px) { nav button { flex: 1 1 auto; } } /* fill the bar, but only while all tabs fit on one line */
 nav button:hover { color: var(--ink); }
 nav button[aria-selected=true] { color: var(--focus); background: var(--clay); box-shadow: var(--puff-s); }
-nav b { font-weight: inherit; margin-left: 5px; font-variant-numeric: tabular-nums; }
+nav b { font-weight: inherit; margin-left: 2px; font-variant-numeric: tabular-nums; }
 .note { display: flex; gap: 6px 20px; flex-wrap: wrap; justify-content: space-between; color: var(--soft); font-weight: 600; padding: 18px 10px 14px; }
 .note + .note { padding-top: 0; }
 
