@@ -5,8 +5,9 @@ import {buildAccounts} from "../accounts.js";
 import {applyRules, assess, parseFrom, sameEmail, serviceOf, welcomesElsewhere} from "../detector.js";
 import {findCategory, Gmail, scan, toRecord} from "../gmail.js";
 import {CategoryModel, matches, parseWords, searchFor, sortCategory, suggestSenders, templateFor} from "../categories.js";
-import {reminder, siteList} from "../helper.js";
-import {isLinkedPage, toLinked} from "../linked.js";
+import {reminder, siteList, syncHelper} from "../helper.js";
+import {fetchLinked} from "../autolinked.js";
+import {isLinkedPage, pasted, toLinked} from "../linked.js";
 import {makePassword, newVault, openVault, seal, unseal, wrapKey} from "../crypt.js";
 import {address, weakness} from "../vault.js";
 import {Model} from "../model.js";
@@ -191,12 +192,47 @@ test("categories: stored mail is not fetched again, and people are included", as
 test("linked apps: names are cleaned, merged with known sites, and never reopen a deleted account", () => {
   const linked = toLinked(["Sign in with Google", "Kitebox", "Kitebox", "Fern Inc.", "newsite.co.id", "Lantern Fish", "Kitebox has access to your Google Account", "Learn more", "x"]);
   assert.deepEqual(linked.map(l => l.name), ["Kitebox", "Fern Inc.", "newsite.co.id", "Lantern Fish"]);
+  assert.deepEqual(pasted("Linked apps\nKitebox\n\n  Lantern Fish \nPrivacy\nTerms").map(l => l.name), ["Kitebox", "Lantern Fish"]);
+  assert.deepEqual(pasted("Kitebox, Lantern Fish").map(l => l.name), ["Kitebox", "Lantern Fish"]); assert.deepEqual(pasted(" "), []);
   const mail = [{id: "1", service: "kitebox.io", name: "Kitebox", subject: "Weekly deals", date: 9, role: "mail"}, {id: "2", service: "fern.com", name: "Fern", subject: "Your account has been deleted", date: 9, role: "mail"}];
   const by = Object.fromEntries(buildAccounts(mail, new Model(), [], [{name: "Kitebox"}, {name: "Fern Inc."}, {name: "newsite.co.id"}, {name: "Lantern Fish"}]).map(a => [a.service, a]));
   assert.deepEqual(Object.keys(by).sort(), ["app:lanternfish", "fern.com", "kitebox.io", "newsite.co.id"]);
   assert.equal(by["kitebox.io"].status, "registered"); assert.equal(by["fern.com"].status, "deleted"); assert.match(by["fern.com"].reason, /still linked/);
   assert.equal(by["app:lanternfish"].sure, false);
   assert.ok(isLinkedPage(new URL("https://myaccount.google.com/u/1/linkedapps?x=1"))); assert.ok(!isLinkedPage(new URL("https://myaccount.google.com.evil.com/linkedapps"))); assert.ok(!isLinkedPage(new URL("https://myaccount.google.com/security")));
+});
+
+test("automatic reading saves only a settled list from the connected account, and always closes its tab", async () => {
+  const run = async ({allowed = true, url = "https://myaccount.google.com/linkedapps", pages}) => {
+    const log = {opened: [], closed: []}; let n = 0;
+    globalThis.chrome = {permissions: {contains: async () => allowed},
+      tabs: {create: async o => { log.opened.push(o); return {id: 5}; }, get: async () => ({status: "complete", url}), remove: async id => { log.closed.push(id); }},
+      scripting: {executeScript: async ({func}) => func.name === "readLinkedApps" ? [{result: pages[Math.min(n++, pages.length - 1)]}] : []}};
+    try { log.names = (await fetchLinked("me.x@gmail.com", {pause: 0, tries: 8})).map(l => l.name); } catch (e) { log.error = e.message; } finally { delete globalThis.chrome; }
+    return log;
+  };
+  const page = (sure, email = "mex@gmail.com") => ({sure, names: [...sure, "Some button"], email});
+  let r = await run({pages: [page([]), page(["Notion"]), page(["Notion", "Zoom"])]});
+  assert.deepEqual(r.names, ["Notion", "Zoom"]); assert.deepEqual(r.closed, [5]); assert.equal(r.opened[0].active, false);
+  for (const [o, why] of [[{pages: [page(["Notion"], "work@corp.com")]}, /opened as work@corp\.com/], [{pages: [page(["Notion"], null)]}, /which account/], [{pages: [page([])]}, /No app names/], [{url: null, pages: []}, /did not open/], [{url: "https://accounts.google.com/signin", pages: []}, /Sign in/]]) {
+    r = await run(o); assert.equal(r.names, undefined); assert.match(r.error, why); assert.deepEqual(r.closed, [5]);
+  }
+  r = await run({allowed: false, pages: []}); assert.match(r.error, /permission/); assert.deepEqual(r.opened, []);
+});
+
+test("the website script is registered once when the full view and the background ask together", async () => {
+  const tick = () => new Promise(ok => setTimeout(ok, 1)); let scripts = [], allowed = true, calls = 0;
+  const had = Object.getOwnPropertyDescriptor(globalThis, "navigator"); let queue = Promise.resolve();
+  Object.defineProperty(globalThis, "navigator", {configurable: true, value: {locks: {request: (name, run) => queue = queue.then(run)}}}); // Node may have no locks
+  globalThis.chrome = {permissions: {contains: async () => allowed}, scripting: {
+    getRegisteredContentScripts: async () => { const now = [...scripts]; await tick(); return now; },
+    registerContentScripts: async ([s]) => { calls++; if (scripts.length) throw new Error("Duplicate script ID"); scripts = [s]; },
+    unregisterContentScripts: async () => { calls++; if (!scripts.length) throw new Error("Nonexistent script ID"); scripts = []; }}};
+  try {
+    assert.deepEqual(await Promise.all([syncHelper(), syncHelper()]), [true, true]); assert.equal(calls, 1);
+    allowed = false;
+    assert.deepEqual(await Promise.all([syncHelper(), syncHelper()]), [false, false]); assert.equal(calls, 2);
+  } finally { delete globalThis.chrome; if (had) Object.defineProperty(globalThis, "navigator", had); else delete globalThis.navigator; }
 });
 
 test("reminders: say how you signed in, and skip apps without a website", () => {

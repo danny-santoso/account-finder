@@ -3,16 +3,17 @@
 export const ORIGINS = ["https://*/*"];
 const SCRIPT = {id: "reminder", matches: ORIGINS, js: ["site.js"], runAt: "document_idle"};
 
-export const settings = async () => ({daily: false, muted: [], save: false, never: [], ...(await chrome.storage.local.get(["daily", "muted", "save", "never"]))});
+export const settings = async () => ({daily: false, autoLinked: false, muted: [], save: false, never: [], ...(await chrome.storage.local.get(["daily", "autoLinked", "muted", "save", "never"]))});
 export const helperOn = () => chrome.permissions.contains({origins: ORIGINS});
 
-/** Make Chrome's registered script match the permission. Safe to call at any time. */
-export async function syncHelper() {
+/** Make Chrome's registered script match the permission. Safe to call at any time: the full view and the background
+ *  both call it when the permission changes, and the lock, which they share, makes them take turns. */
+export const syncHelper = () => navigator.locks.request("helper", async () => {
   const on = await helperOn(), [now] = await chrome.scripting.getRegisteredContentScripts({ids: [SCRIPT.id]});
   if (on && !now) await chrome.scripting.registerContentScripts([SCRIPT]);
   if (!on && now) await chrome.scripting.unregisterContentScripts({ids: [SCRIPT.id]});
   return on;
-}
+});
 export async function setDaily(on) {
   await chrome.storage.local.set({daily: on});
   if (on) await chrome.alarms.create("daily", {delayInMinutes: 1440, periodInMinutes: 1440});
