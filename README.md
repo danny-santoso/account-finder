@@ -132,6 +132,8 @@ again. Emails in Spam never open or close one, because fake "account closed" ema
   (PBKDF2-SHA-256, 600,000 rounds).
 - The master password is never stored and can't be reset. If you forget it, the saved passwords are lost.
 - While unlocked, the key is in memory only. It locks after 15 minutes without use and when Chrome closes.
+- A shown password is hidden again after 30 seconds, or as soon as the vault locks.
+- A login you were offered to save is kept in memory only, and erased after 5 minutes if you don't save it.
 - The addresses of saved sites are not encrypted. The usernames and passwords are.
 - A login is filled only after you click, only on the exact https site it was saved for, only in visible fields. It never
   presses the login button.

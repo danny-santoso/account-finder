@@ -37,6 +37,7 @@ async function typed(m, sender) {
   const old = (await logins())?.find(l => l.host === host && sameEmail(l.username, username));
   if (old?.password === password) return;
   await chrome.storage.session.set({waiting: {...await memory("waiting", {}), [sender.tab.id]: {id: old?.id, host, url: u.origin + u.pathname, username, password, service: serviceAt(sender.url), at: Date.now()}}});
+  await chrome.alarms.create("unsaved:" + sender.tab.id, {delayInMinutes: KEEP / 60000}); // erase it if the user never answers
 }
 async function waitingFor(sender) {
   const w = (await memory("waiting", {}))[sender.tab.id];
@@ -121,6 +122,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name === "lock") return lock();
+  if (a.name.startsWith("unsaved:")) return dropWaiting(a.name.slice(8));
   if (a.name !== "daily" || !(await settings()).daily) return;
   const news = await runDaily(auth);
   if (news === null) return;
