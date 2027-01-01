@@ -18,8 +18,8 @@ Everything runs in your browser. There is no server, and it only reads your Gmai
 | **Know their status** | Registered, deleted, or needs checking, with the emails that prove it. An account you registered and then deleted is listed only as deleted |
 | **Password resets and history** | Every "forgot password" email, and a month-by-month history |
 | **Learns from you** | Asks about emails it isn't sure of, and applies your answer to similar ones |
-| **Categories** | Collects other kinds of email, such as flight check-ins |
-| **Clean up** | Lists accounts with no email for a year or more |
+| **Quiet accounts** | Lists open accounts with no email for a year or more, so you can clean up |
+| **Newsletters** (optional) | Lists who sends you newsletters and opens their unsubscribe page |
 | **Website reminders** (optional) | On login and sign-up pages, says if you already have an account and how you signed in |
 | **Passwords** (optional) | Saves logins encrypted, then opens a site and fills them in |
 | **Daily check** (optional) | Reads new Gmail once a day while Chrome is open |
@@ -116,7 +116,7 @@ likely emails, follows every result page, then reads only those headers. Only th
 2. **Rules** match known wording in English and Indonesian.
 3. **A small model** handles wording the rules miss. It is a softmax regression text classifier, not an LLM. It trains in
    the browser in well under a second, from the examples in `examples.js` plus your own answers.
-4. If the model isn't sure, it asks you under **Unsure**.
+4. If the model isn't sure, it asks you under **To check**.
 
 ### Deciding the status
 
@@ -162,7 +162,7 @@ node --test
 | `auth.js` | Google sign-in and renewing access |
 | `gmail.js` | Gmail search, paging, rate limits and retries |
 | `detector.js`, `model.js`, `examples.js` | Wording rules, account status and the model |
-| `accounts.js`, `categories.js`, `linked.js`, `autolinked.js` | Building the account list, categories, linked apps |
+| `accounts.js`, `linked.js`, `autolinked.js`, `newsletters.js` | Building the account list, linked apps, newsletters |
 | `background.js`, `site.js`, `helper.js`, `daily.js` | Icon badge, website cards and the daily check |
 | `crypt.js`, `vault.js`, `fill.js` | Encryption, password storage and filling |
 | `db.js`, `session.js` | Browser storage, opening the full view |

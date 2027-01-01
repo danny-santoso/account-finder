@@ -6,8 +6,9 @@ Account Finder reads your Gmail to show which accounts are registered to your ad
   labels of matching emails. It does not download message text or attachments.
 - **Signing in:** happens in Google's own window. The extension never sees your Google password. It keeps the temporary access
   Google gives it in memory only. To renew it, it sends Google the address you connected.
-- **Categories (optional):** when you create a category, it also downloads the sender, subject, date and labels of emails
-  matching your words, including emails from people.
+- **Newsletters (optional):** when you ask it to look, it also reads the sender, date and unsubscribe link of recent
+  emails that look like newsletters. It opens an unsubscribe page only when you click the button. That page belongs to
+  the sender, who will see your visit.
 - **The site you are viewing:** when you open the popup, it reads the current tab's address to look the site up in your
   results. The address is not stored or sent.
 - **Linked apps (optional):** if you ask it to on Google's linked apps page, it reads the app names shown there. You
@@ -23,7 +24,7 @@ Account Finder reads your Gmail to show which accounts are registered to your ad
   you send it, and keeps it only if you agree. Passwords are never sent to us or anyone else.
 - **What it changes:** nothing. Its access is read-only.
 - **Where it is kept:** only in your browser, on your device. There is no server, and there are no analytics or ads.
-- **Learning:** when you label or sort an email, small models on your device are updated for you alone. They are never shared.
+- **Learning:** when you label an email, small models on your device are updated for you alone. They are never shared.
 - **Sharing:** no data is sold or transferred to anyone.
 - **Deleting:** "Delete results and disconnect" erases everything and withdraws Google access. Removing the extension
   also erases its data.

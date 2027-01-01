@@ -1,5 +1,0 @@
-// Not in categories.js. Used only to measure the Flights starting point. All contain a search word.
-export const FLIGHTS = {
-  yes: ["Your flight to Bali leaves in 24 hours", "Booking confirmed: flight CGK-SIN on 12 March", "Get ready to fly: check-in opens soon", "Mobile boarding pass for Danny", "Itinerary for your upcoming trip to Tokyo", "Flight SQ956 is now boarding", "Your e-ticket and invoice", "Important update about your flight", "Web check-in reminder", "E-tiket kamu sudah terbit", "Info keberangkatan pesawat kamu", "Penerbangan kamu ditunda", "Fwd: flight details", "Seat selection confirmed for your flight"],
-  no: ["Last-minute flight offers for you", "Win free flights for a year", "Book your next flight with 20% cashback", "Tiket pesawat promo ke Bali mulai 300rb", "Hotel check-in from 2pm", "Your daily check-in streak", "Employee onboarding: boarding your new team", "Flight simulator now on sale", "Monthly check-in with your manager", "Flash sale penerbangan domestik"],
-};

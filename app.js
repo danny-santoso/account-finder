@@ -1,12 +1,12 @@
 import {buildAccounts} from "./accounts.js";
 import {auth, needsSetup} from "./auth.js";
-import {parseWords, searchFor, sortCategory, suggestSenders, templateFor, TEMPLATES} from "./categories.js";
 import {Store} from "./db.js";
-import {CATEGORY_LIMIT, findCategory, Gmail, scan} from "./gmail.js";
+import {Gmail, scan} from "./gmail.js";
 import {helperOn, ORIGINS, saveSites, setDaily, settings, syncHelper} from "./helper.js";
 import {fetchLinked, LINKED_ORIGINS} from "./autolinked.js";
 import {LINKED_PAGE, pasted} from "./linked.js";
 
+import {findLetters, LETTER_LIMIT, senders, unsubscribePage} from "./newsletters.js";
 import {siteOf, tidy} from "./detector.js";
 import {isOpen, loginsFor, onVault, openForm, passwordsView, refresh as refreshVault} from "./passwords.js";
 import {KINDS, Model, normalise} from "./model.js";
@@ -16,22 +16,21 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 const KIND = {registered: "Registered", verify: "Verification", signin: "Sign-in", reset: "Password reset", changed: "Password changed",
   closing: "Deletion pending", deleted: "Deleted", unsure: "Not sure", other: "Not about an account"};
 const STATUS = {registered: "Registered", check: "Needs checking", deleted: "Deleted", mail: "No account found", ignored: "Hidden"};
-const TABS = [
-  ["registered", "Registered", "Accounts that look open today. Deleted ones are not listed here."],
-  ["check", "Needs checking", "The emails disagree or can't be trusted. Open one and mark what is true."],
-  ["resets", "Password resets", "Every account with a “forgot password” email, most recent first."],
-  ["deleted", "Deleted", "Accounts with a deletion confirmation and no use since."],
-  ["teach", "Unsure", "Tell the app what these are. It learns from each answer and applies it to similar emails."],
-  ["mail", "No account", "These senders matched the search, but nothing shows you have an account."],
-  ["clean", "Clean up", "Accounts with no email for a year or more, oldest first, and deleted ones still linked to Google. Quiet doesn't always mean unused, so check before you delete."],
-  ["cats", "Categories", "Collect any kind of email, such as flight check-ins. Correct it and it learns what belongs."],
-  ["vault", "Passwords", ""],
-  ["history", "History", ""], ["scans", "Data", ""]];
+// The tabs. Some hold a second list, picked with the buttons under them.
+const TABS = [["registered", "Registered"], ["check", "To check"], ["deleted", "Deleted"], ["letters", "Newsletters"], ["vault", "Passwords"], ["history", "History"], ["scans", "Data"]];
+const LISTS = {registered: [["registered", "All"], ["quiet", "Quiet for a year"]], deleted: [["deleted", "All"], ["linked", "Still linked to Google"]], scans: [["scans", "Scans and settings"], ["mail", "No account"]]};
+const HOME = {quiet: "registered", linked: "deleted", mail: "scans"};
+const ABOUT = {
+  registered: "Accounts that look open today. Deleted ones are not listed here.",
+  quiet: "Open accounts with no email for a year or more, oldest first. Quiet doesn't always mean unused, so check before you delete.",
+  check: "The emails disagree or can't be trusted. Open one and mark what is true.",
+  deleted: "Accounts with a deletion confirmation and no use since.",
+  linked: "You deleted these, but your Google Account still lists them. You can remove them there.",
+  mail: "These senders matched the search, but nothing shows you have an account."};
 
 const SETUP = needsSetup();
 
-let linkedRun = null, store, me = null, labels = [], marks = [], scans = [], linked = [], websites = null, prefs = {}, accounts = [], cats = [], answers = [], extra = new Map();
-let cat = null, form = null, dropping = false;
+let linkedRun = null, store, me = null, labels = [], marks = [], scans = [], linked = [], websites = null, prefs = {}, accounts = [], letters = [], asked = {};
 const model = new Model();
 let tab = "registered", open = null, histKind = "all", histMax = 200, job = null, gmail = null, said = null, forgetting = false;
 
@@ -41,11 +40,10 @@ const compute = () => { accounts = buildAccounts(store.mail.values(), model, mar
 const statuses = () => new Map(accounts.map(a => [a.service, a.status]));
 
 async function load() {
-  [labels, marks, scans, linked, cats, answers, me] = await Promise.all([store.all("labels"), store.all("marks"), store.all("scans"), store.all("linked"), store.all("cats"), store.all("answers"), store.meta("me")]);
+  [labels, marks, scans, linked, me] = await Promise.all([store.all("labels"), store.all("marks"), store.all("scans"), store.all("linked"), store.meta("me")]);
   websites = await store.meta("websites"); linkedRun = await store.meta("linkedRun") ?? null;
   prefs = {...await settings(), helper: await helperOn()};
-  extra = new Map((await store.all("extra")).map(m => [m.id, m]));
-  cat = cats[0]?.key ?? null; form = null;
+  letters = await store.all("letters"); asked = await store.meta("asked") ?? {};
   scans.reverse();
   model.train(labels);
   compute();
@@ -96,79 +94,32 @@ async function connect() {
   await chrome.storage.local.set({me}); await refreshVault(); // logins for other emails are hidden
 }
 
-// ---------- Categories ----------
-const stored = id => { const m = store.mail.get(id); return m && !m.skip ? m : extra.get(id); };
-const sorted = c => sortCategory(c, c.ids.map(stored).filter(Boolean), answers);
-const saveCats = async () => { cats = await store.all("cats"); };
-
-async function fillCategory(c) {
-  const {ids, error} = await findCategory(gmail, searchFor(c.words), stored,
-    async list => { for (const m of list) { await store.add("extra", m); extra.set(m.id, m); } },
-    p => { job = {running: true, pages: 0, ...p, category: c.name}; showJob(); });
-  c.ids = [...new Set([...ids, ...c.ids])]; // keep emails found earlier
-  c.full = ids.length >= CATEGORY_LIMIT;
-  await store.add("cats", c); await saveCats();
-  if (error) throw error;
-}
-async function searchCategory(c) {
-  if (job?.running) { said = {text: "Wait for the current scan to finish."}; return draw(); }
+/** Look for newsletters. Separate from the scan, because it reads different emails. */
+const startLetters = () => navigator.locks.request("scan", {ifAvailable: true}, async lock => {
+  if (job?.running) return;
+  if (!lock) { said = {text: "The daily check is running. Try again in a minute."}; return draw(); }
   job = {running: true, step: "signin"}; said = null; showJob(); draw();
   let error = null;
-  try { await connect(); await fillCategory(c); } catch (e) { error = e.message; }
+  try {
+    await connect();
+    const known = new Set(letters.map(l => l.id));
+    await findLetters(gmail, id => known.has(id), async l => { await store.add("letters", l); letters.push(l); }, p => { job = {running: true, ...p}; showJob(); });
+  } catch (e) { error = e.message; }
   job = {running: false, error}; gmail = null; showJob(); draw();
+});
+async function setAsked(address, on) {
+  asked = {...asked}; if (on) asked[address] = Math.floor(Date.now() / 1000); else delete asked[address];
+  await store.meta("asked", asked);
 }
-async function saveForm() {
-  const name = tidy($("cname").value).slice(0, 40), words = parseWords($("cwords").value || name);
-  form = {...form, name, words: $("cwords").value};
-  form.error = !name ? "Give the category a name." : !words.length ? "Add at least one word to search for." : cats.some(c => c.key !== form.key && c.name.toLowerCase() === name.toLowerCase()) ? "You already have a category with that name." : "";
-  if (form.error) { draw(); $("cname").focus(); return; }
-  const old = cats.find(c => c.key === form.key);
-  const c = {...(old ?? {key: "c" + Date.now(), ids: []}), name, words, template: old?.template ?? templateFor(name)?.name ?? null};
-  await store.add("cats", c); await saveCats();
-  cat = c.key; form = null;
-  await searchCategory(c);
-}
-async function answer(id, yes) {
-  const c = cats.find(x => x.key === cat), m = stored(id), was = new Set(sorted(c).inside.map(x => x.id));
-  await store.add("answers", {key: c.key + "|" + id, cat: c.key, id, subject: m.subject, name: m.name, service: m.service, yes});
-  answers = await store.all("answers");
-  const now = new Set(sorted(c).inside.map(x => x.id)), moved = c.ids.filter(x => x !== id && was.has(x) !== now.has(x)).length;
-  said = {text: `${yes ? "Kept in" : "Removed from"} ${c.name}.${moved ? ` ${plural(moved, "similar email")} moved too.` : ""}`, undoAnswer: c.key + "|" + id};
-}
-async function dropCategory(key) {
-  await store.remove("cats", key);
-  for (const a of answers.filter(a => a.cat === key)) await store.remove("answers", a.key);
-  await saveCats(); answers = await store.all("answers");
-  const used = new Set(cats.flatMap(c => c.ids));
-  for (const id of [...extra.keys()]) if (!used.has(id)) { await store.remove("extra", id); extra.delete(id); }
-  cat = cats[0]?.key ?? null; dropping = false;
-}
-function formView() {
-  return `<div class="sheet card"><h3>${form.key ? "Edit category" : "New category"}</h3>
-    ${form.key ? "" : `<p>Start from an idea, or type your own.</p><div class="chips" style="margin-bottom:16px">${TEMPLATES.filter(t => !cats.some(c => c.name === t.name)).map(t => `<button data-idea="${esc(t.name)}">${esc(t.name)}</button>`).join("")}</div>`}
-    <label class="fld" for="cname">Name</label><input class="inp" id="cname" maxlength="40" autocomplete="off" value="${esc(form.name)}">
-    <label class="fld" for="cwords">Words to look for in the subject</label><textarea class="inp" id="cwords" rows="3" aria-describedby="chelp">${esc(form.words)}</textarea>
-    <p id="chelp">Separate them with commas. Add every language you get this mail in. Use from:site.com for everything from one sender.</p>
-    <p class="err" role="alert">${esc(form.error ?? "")}</p>
-    <div class="acts"><button class="btn main" data-savecat>${form.key ? "Save and search" : "Create and search"}</button><button class="btn" data-cancelcat>Cancel</button></div></div>`;
-}
-function mailRow(m, button) {
-  return `<li class="ev cat"><time>${day(m.date)}</time><div><strong>${esc(m.name)}</strong></div><div>${subjectOf(m)}<em>${WHERE[m.role]}</em></div>${button}</li>`;
-}
-function catsView() {
-  const chips = cats.length ? `<div class="chips" style="margin-bottom:14px">${cats.map(c => `<button data-cat="${esc(c.key)}" aria-pressed="${!form && c.key === cat}">${esc(c.name)} ${sorted(c).inside.length}</button>`).join("")}<button data-newcat aria-pressed="${!!form && !form.key}">New category</button></div>` : "";
-  if (form) return chips + formView();
-  const c = cats.find(x => x.key === cat);
-  if (!c) return blank("Make your first category", "Name it, for example Flights, and the app searches all your mail for it.", `<button class="btn main" data-newcat>New category</button>`);
-  const {inside, outside, ask, taught} = sorted(c), more = suggestSenders(c, answers);
-  const keep = (m, yes, text, cls = "") => `<button class="${cls}" data-answer="${esc(m.id)}" data-yes="${yes ? 1 : ""}">${text}</button>`;
-  return chips + `<div class="sheet card"><h3>${esc(c.name)}</h3><p>Looks for ${esc(c.words.join(", "))}. ${taught ? `Learned from ${plural(taught, "answer")}.` : "Not taught yet."}${c.full ? ` Showing the newest ${CATEGORY_LIMIT.toLocaleString()} matches.` : ""}</p>
-    ${more.length ? `<p>Find more by searching everything from a sender you kept:</p><div class="chips">${more.map(s => `<button data-addsender="${esc(s)}">${esc(s)}</button>`).join("")}</div>` : ""}
-    <div class="acts">${dropping ? `<span>Delete this category and what it learned? Your email is not touched.</span><button class="btn" data-dropcat>Delete category</button><button class="btn" data-keepcat>Keep</button>` : `<button class="btn" data-refind>Search again</button><button class="btn" data-editcat>Edit</button><button class="btn" data-askdropcat>Delete</button>`}</div></div>
-    ${ask.length ? `<div class="note">Least certain. Your answer here teaches it the most.</div><div class="sheet hist"><ol>${ask.map(m => mailRow(m, `<span class="chips">${keep(m, true, "Belongs")}${keep(m, false, "Doesn't")}</span>`)).join("")}</ol></div>` : ""}
-    <div class="note">${plural(inside.length, "email")} in ${esc(c.name)}</div>
-    ${inside.length ? `<div class="sheet hist"><ol>${inside.slice(0, histMax).map(m => mailRow(m, `<span class="chips">${keep(m, false, "Remove")}</span>`)).join("")}</ol>${inside.length > histMax ? `<div class="acts"><button class="btn" data-morehist>Show older</button></div>` : ""}</div>` : blank("Nothing matched", "Edit the category and add other words these emails use.")}
-    ${outside.length ? `<details class="sheet hist"${inside.length ? "" : " open"}><summary>${plural(outside.length, "email")} matched the words but left out</summary><ol>${outside.slice(0, 200).map(m => mailRow(m, `<span class="chips">${keep(m, true, "Add")}</span>`)).join("")}</ol></details>` : ""}`;
+function lettersView() {
+  const all = senders(letters, asked), busy = job?.running ? " disabled" : "";
+  const row = l => `<li class="ev vault"><div><strong>${esc(l.name)}</strong><span class="by">${esc(l.address)}</span></div><div>${plural(l.n, "email")}<span class="by">Last ${day(l.date)}</span></div><span class="chips">${l.asked && !l.still ? `<button data-unask="${esc(l.address)}">Put back</button>` : `<button data-unsub="${esc(l.address)}">${l.still ? "Try again" : "Unsubscribe"}</button>`}</span></li>`;
+  const block = (title, list) => list.length ? `<div class="note"><span>${title}</span></div><div class="sheet hist"><ol>${list.map(row).join("")}</ol></div>` : "";
+  const intro = `<div class="note"></div><div class="sheet card"><h3>Newsletters and mailing lists</h3><p>Finds senders from the last 90 days that offer an unsubscribe link, up to the newest ${LETTER_LIMIT.toLocaleString()} emails. Spam is left out, because unsubscribing from spam tells the sender your address is in use.</p>
+    <p>Unsubscribe opens the sender's own page, or a Gmail draft for you to send. Finish there: the app can't change or send email.</p>
+    <div class="acts"><button class="btn${letters.length ? "" : " main"}" data-letters${busy}>${letters.length ? "Look again" : "Find newsletters"}</button></div></div>`;
+  if (!all.length) return intro + (letters.length ? blank("No newsletters found", "No email from the last 90 days had an unsubscribe link.") : "");
+  return intro + block("Still sending, more than 3 days after you opened the unsubscribe page", all.filter(l => l.still)) + block("Most emails first", all.filter(l => !l.asked)) + block("Unsubscribe page opened", all.filter(l => l.asked && !l.still));
 }
 
 /** Read the linked apps by itself. A problem here is shown under Data and never stops a scan. */
@@ -197,9 +148,8 @@ async function fullScan() {
     await connect();
     stats = await scan(gmail, store, me, p => {
       job = {running: true, ...p}; showJob();
-      if (p.step === "read" && Date.now() - drawn > 15000 && !form && !document.activeElement?.closest("#view")) { drawn = Date.now(); compute(); draw(); }
+      if (p.step === "read" && Date.now() - drawn > 15000 && !document.activeElement?.closest("#view")) { drawn = Date.now(); compute(); draw(); }
     });
-    for (const c of cats) await fillCategory(c);
     if (prefs.autoLinked) await readLinked();
   } catch (e) { error = e.message; }
   compute();
@@ -219,7 +169,6 @@ function showJob() {
   const left = (job.total - job.done) * 20 / 5400, time = left < 1 ? "Less than a minute left" : `About ${plural(Math.ceil(left), "minute")} left`;
   const text = job.step === "linked" ? "Reading your linked apps from Google. A tab opens in the background and closes by itself."
     : job.step === "signin" ? "Waiting for Google sign-in…"
-    : job.step === "search" && job.category ? `Searching for ${esc(job.category)}. ${plural(job.found, "matching email")} so far.`
     : job.step === "search" ? `Searching for ${esc(job.name)}. ${plural(job.found, "matching email")} on ${plural(job.pages, "page")} so far.`
     : `Read ${job.done.toLocaleString()} of ${plural(job.total, "email header")}. ${time}. Keep this tab open.`;
   $("job").innerHTML = `<div class="job">${text}<div class="bar"><i style="width:${job.total ? job.done / job.total * 100 : 3}%"></i></div>${job.step === "read" ? `<div class="acts"><button class="btn" data-pause>Pause</button></div>` : ""}</div>`;
@@ -254,7 +203,6 @@ const LEGEND = `<div class="legend" aria-hidden="true"><span><span class="life">
 
 function side(a, everywhere) {
   const st = everywhere ? `<span class="st st-${a.status}">${STATUS[a.status]}</span>` : "";
-  if (tab === "resets" && !everywhere) return `${plural(a.resets.length, "reset")}<small>Last ${day(a.resets.at(-1))}</small>`;
   if (a.status === "deleted") return `${st}<small>${day(a.deletedOn)}</small>`;
   if (a.status === "check" || a.status === "ignored") return st || `<small>${esc(a.reason)}</small>`;
   if (a.status === "mail") return `${st}<small>${plural(a.n, "email")} checked</small>`;
@@ -294,16 +242,20 @@ function doubts() {
   return [...seen.values()].sort((x, y) => (y.e.guess === "deleted") - (x.e.guess === "deleted") || y.e.date - x.e.date);
 }
 const YEAR = 365 * 86400;
-const stale = () => accounts.filter(a => a.status === "registered" && a.last && a.last < Date.now() / 1000 - YEAR || a.status === "deleted" && a.linked)
-  .sort((a, b) => (a.status === "deleted") - (b.status === "deleted") || a.last - b.last);
-const pick = t => t === "resets" ? accounts.filter(a => a.resets.length && a.status !== "ignored").sort((a, b) => b.resets.at(-1) - a.resets.at(-1))
+const pick = t => t === "quiet" ? accounts.filter(a => a.status === "registered" && a.last && a.last < Date.now() / 1000 - YEAR).sort((a, b) => a.last - b.last)
   : t === "deleted" ? accounts.filter(a => a.status === t).sort((a, b) => b.deletedOn - a.deletedOn)
-  : t === "teach" ? doubts() : t === "clean" ? stale() : t === "cats" ? cats : accounts.filter(a => a.status === t);
+  : t === "linked" ? pick("deleted").filter(a => a.linked) : accounts.filter(a => a.status === t);
+/** Buttons for a tab's second list, left out while that list is empty. */
+function lists() {
+  const l = LISTS[HOME[tab] ?? tab];
+  if (!l || tab === l[0][0] && !pick(l[1][0]).length && !(l[1][0] === "mail" && pick("ignored").length)) return "";
+  return `<div class="note"><div class="chips">${l.map(([id, name]) => `<button data-tab="${id}" aria-pressed="${tab === id}">${name}${id === "scans" ? "" : ` ${pick(id).length}`}</button>`).join("")}</div></div>`;
+}
 
 function teachView() {
   const list = doubts();
-  if (!list.length) return blank("Nothing to sort out", "When the app can't tell what an email means, it asks here.");
-  return `<div class="sheet">${list.slice(0, 50).map(({e, a, n}) => `<div class="card"><h3>${subjectOf(e)}</h3><p>${esc(a.name)}, ${day(e.date)}${n > 1 ? `, ${n} like this` : ""}. ${e.hint ? esc(e.hint) : `Best guess: ${KIND[e.guess]}`}.</p>
+  if (!list.length) return "";
+  return `<div class="note" id="unsure"><span>Emails the app can't read. Tell it what these are. It learns from each answer and applies it to similar emails.</span></div><div class="sheet">${list.slice(0, 50).map(({e, a, n}) => `<div class="card"><h3>${subjectOf(e)}</h3><p>${esc(a.name)}, ${day(e.date)}${n > 1 ? `, ${n} like this` : ""}. ${e.hint ? esc(e.hint) : `Best guess: ${KIND[e.guess]}`}.</p>
     <div class="chips">${[e.guess, ...KINDS.slice(1).filter(k => k !== e.guess), "other"].map((k, i) => `<button data-label="${k}" data-id="${esc(e.id)}"${i ? "" : ` class="lead"`}>${KIND[k]}</button>`).join("")}</div></div>`).join("")}</div>`;
 }
 function history() {
@@ -354,12 +306,12 @@ function draw() {
   const empty = !accounts.length && !scans.length && !["scans", "vault"].includes(tab);
   $("who").textContent = me ?? "";
   $("export").hidden = $("scan").hidden = $("ask").hidden = empty;
-  $("said").innerHTML = said ? `<div class="said">${esc(said.text)}${said.undo || said.undoAnswer ? `<button data-undo>Undo</button>` : ""}</div>` : "";
+  $("said").innerHTML = said ? `<div class="said">${esc(said.text)}${said.undo ? `<button data-undo>Undo</button>` : ""}</div>` : "";
   const view = $("view");
   $("tabs").hidden = empty;
   if (empty) { view.innerHTML = job?.running ? "" : `<div class="note"></div>` + intro(); return; }
   const q = $("q").value.trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, "");
-  $("tabs").innerHTML = TABS.map(([id, name]) => `<button role="tab" aria-selected="${!q && tab === id}" data-tab="${id}">${name}${["history", "scans", "vault"].includes(id) ? "" : `<b>${pick(id).length}</b>`}</button>`).join("");
+  $("tabs").innerHTML = TABS.map(([id, name]) => `<button role="tab" aria-selected="${!q && (HOME[tab] ?? tab) === id}" data-tab="${id}">${name}${["history", "scans", "vault"].includes(id) || id === "letters" && !letters.length ? "" : `<b>${id === "letters" ? senders(letters, asked).filter(l => !l.asked || l.still).length : pick(id).length + (id === "check" ? doubts().length : 0)}</b>`}</button>`).join("");
   if (q) {
     const hit = accounts.filter(a => (a.name + " " + a.service).toLowerCase().includes(q)), of = s => hit.filter(a => a.status === s);
     const names = l => esc(l.slice(0, 4).map(a => a.name).join(", ") + (l.length > 4 ? ` and ${l.length - 4} more` : "")), reg = of("registered"), chk = of("check"), del = of("deleted");
@@ -369,12 +321,16 @@ function draw() {
   $("answer").textContent = "";
   if (tab === "history") { view.innerHTML = history(); return; }
   if (tab === "vault") { view.innerHTML = `<div class="note"></div>` + passwordsView(); return; }
-  if (tab === "scans") { view.innerHTML = dataView(); return; }
-  const text = TABS.find(t => t[0] === tab)[2];
-  if (tab === "cats") { view.innerHTML = `<div class="note"><span>${text}</span></div>` + catsView(); return; }
-  if (tab === "teach") { view.innerHTML = `<div class="note"><span>${text}</span></div>` + teachView(); return; }
+  if (tab === "letters") { view.innerHTML = lettersView(); return; }
+  if (tab === "scans") { view.innerHTML = lists() + dataView(); return; }
+  if (tab === "check") {
+    const list = pick(tab), unsure = teachView();
+    view.innerHTML = (list.length ? `<div class="note"><span>${ABOUT.check}</span>${LEGEND}</div>${rows(list)}` : "") + unsure
+      || `<div class="note"></div>` + blank("Nothing to check", "When the app can't tell what an email or account is, it asks here.");
+    return;
+  }
   const list = pick(tab), hidden = tab === "mail" ? pick("ignored") : [];
-  view.innerHTML = `<div class="note"><span>${text}</span>${tab === "mail" ? "" : LEGEND}</div>` + (list.length ? rows(list, tab === "clean") : blank("None found", "Nothing in the scanned mail matches this view.")) + (hidden.length ? `<div class="note">Hidden by you</div>${rows(hidden, true)}` : "");
+  view.innerHTML = lists() + `<div class="note"><span>${ABOUT[tab]}</span>${tab === "mail" ? "" : LEGEND}</div>` + (list.length ? rows(list) : blank("None found", "Nothing in the scanned mail matches this view.")) + (hidden.length ? `<div class="note">Hidden by you</div>${rows(hidden, true)}` : "");
 }
 
 // ---------- Actions ----------
@@ -403,11 +359,6 @@ const find = id => accounts.flatMap(a => a.events).find(e => e.id === id);
 $("scan").onclick = start;
 $("export").onclick = exportCsv;
 $("q").oninput = () => { open = null; draw(); };
-// Known names fill in their search words, as long as the user has not typed any.
-document.addEventListener("input", ev => {
-  if (ev.target.id === "cwords") form.typed = true;
-  if (ev.target.id === "cname" && form && !form.key && !form.typed) $("cwords").value = templateFor(ev.target.value)?.words.join(", ") ?? "";
-});
 document.addEventListener("keydown", ev => {
   const go = ev.key === "Enter" && ev.target.dataset?.go;
   if (go) document.querySelector(`[data-vault="${go}"]`)?.click();
@@ -417,25 +368,20 @@ document.addEventListener("change", async ev => {
   await teach([find(t.dataset.teach)], t.value); draw();
 });
 document.addEventListener("click", async ev => {
-  const t = ev.target.closest("button[data-tab],[data-open],[data-mark],[data-hist],[data-morehist],[data-start],[data-label],[data-undo],[data-pause],[data-askforget],[data-forget],[data-keep],[data-unlearn],[data-vault],[data-vaulttab],[data-opensite],[data-addlogin],[data-helper],[data-daily],[data-unmute],[data-website],[data-autolinked],[data-addlinked],[data-droplinked],[data-cat],[data-newcat],[data-editcat],[data-idea],[data-savecat],[data-cancelcat],[data-answer],[data-addsender],[data-refind],[data-askdropcat],[data-dropcat],[data-keepcat]"); if (!t) return;
+  const t = ev.target.closest("button[data-tab],[data-open],[data-mark],[data-hist],[data-morehist],[data-start],[data-label],[data-undo],[data-pause],[data-askforget],[data-forget],[data-keep],[data-unlearn],[data-vault],[data-vaulttab],[data-opensite],[data-addlogin],[data-helper],[data-daily],[data-unmute],[data-website],[data-autolinked],[data-addlinked],[data-droplinked],[data-letters],[data-unsub],[data-unask]"); if (!t) return;
   const d = t.dataset, focus = s => document.querySelector(s)?.focus({preventScroll: true});
-  if (d.tab) { tab = d.tab; $("q").value = ""; open = null; said = null; histMax = 200; draw(); focus(`[data-tab="${tab}"]`); }
+  if (d.tab) { tab = d.tab; $("q").value = ""; open = null; said = null; histMax = 200; draw(); focus(`${t.closest("#view") ? "#view " : ""}[data-tab="${tab}"]`); }
   else if (d.open) { open = open === d.open ? null : d.open; draw(); focus(`[data-open="${CSS.escape(d.open)}"]`); }
   else if (d.mark) { await mark(d.service, d.mark); draw(); }
   else if (d.label) { await teach([find(d.id)], d.label); draw(); focus(".card .lead"); }
   else if (d.hist) { histKind = d.hist; histMax = 200; draw(); }
-  else if (d.cat) { cat = d.cat; form = null; dropping = false; histMax = 200; draw(); focus(`[data-cat="${d.cat}"]`); }
-  else if ("newcat" in d) { form = {name: "", words: ""}; dropping = false; draw(); $("cname").focus(); }
-  else if ("editcat" in d) { const c = cats.find(x => x.key === cat); form = {key: c.key, name: c.name, words: c.words.join(", ")}; draw(); $("cname").focus(); }
-  else if (d.idea) { const t = TEMPLATES.find(x => x.name === d.idea); form = {name: t.name, words: t.words.join(", ")}; draw(); focus("[data-savecat]"); }
-  else if ("savecat" in d) await saveForm();
-  else if ("cancelcat" in d) { form = null; draw(); }
-  else if (d.answer) { await answer(d.answer, !!d.yes); draw(); }
-  else if (d.addsender) { const c = cats.find(x => x.key === cat); c.words = [...c.words, "from:" + d.addsender]; await store.add("cats", c); await searchCategory(c); }
-  else if ("refind" in d) await searchCategory(cats.find(x => x.key === cat));
-  else if ("askdropcat" in d) { dropping = true; draw(); }
-  else if ("keepcat" in d) { dropping = false; draw(); }
-  else if ("dropcat" in d) { if (job?.running) said = {text: "Wait for the current scan to finish."}; else await dropCategory(cat); draw(); }
+  else if ("letters" in d) await startLetters();
+  else if (d.unsub) {
+    const l = senders(letters).find(x => x.address === d.unsub);
+    await chrome.tabs.create({url: unsubscribePage(l, me)});
+    await setAsked(l.address, true); said = {text: `${l.url ? "The unsubscribe page is" : "A Gmail draft is"} open in a new tab. Finish there to stop emails from ${l.name}.`}; draw();
+  }
+  else if (d.unask) { await setAsked(d.unask, false); said = null; draw(); }
   else if (d.vault) { t.disabled = true; let text; try { text = await onVault(d.vault, d.id); } catch (e) { text = e.message; } await refreshVault(); said = text ? {text} : null; draw(); }
   else if ("vaulttab" in d) { tab = "vault"; draw(); }
   else if (d.opensite) await chrome.runtime.sendMessage({type: "open", service: d.opensite});
@@ -475,7 +421,7 @@ document.addEventListener("click", async ev => {
     draw(); window.scrollTo(0, 0);
   }
   else if ("droplinked" in d) { await store.replace("linked", []); linked = []; compute(); said = {text: "Linked apps removed."}; draw(); window.scrollTo(0, 0); }
-  else if ("undo" in d) { if (said.undoAnswer) { await store.remove("answers", said.undoAnswer); answers = await store.all("answers"); said = {text: "Undone."}; } else await unteach(said.undo); draw(); }
+  else if ("undo" in d) { await unteach(said.undo); draw(); }
   else if ("unlearn" in d) { await unteach(labels.map(l => l.key)); said = {text: "Your answers were forgotten."}; draw(); }
   else if ("morehist" in d) { histMax += 400; draw(); }
   else if ("pause" in d) { if (gmail) gmail.stopped = true; }
@@ -490,16 +436,19 @@ async function follow() {
   const to = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
   history_clear();
   if (to.do === "scan" && !SETUP && !job?.running) return start();
-  if (!TABS.some(t => t[0] === to.tab)) return;
-  tab = to.tab; open = to.open ?? null; said = null; form = null; $("q").value = ""; draw();
-  document.querySelector(open ? `[data-open="${CSS.escape(open)}"]` : `[data-tab="${tab}"]`)?.scrollIntoView({block: "center"});
+  // The popup also lists password resets and unsure emails, which are part of other tabs here.
+  const unsure = to.tab === "teach", status = accounts.find(a => a.service === to.open)?.status;
+  if (to.tab === "resets") { histKind = "reset"; to.tab = status ?? "history"; }
+  if (unsure) to.tab = "check";
+  if (!TABS.some(t => t[0] === to.tab) && !HOME[to.tab]) return;
+  tab = to.tab; open = to.open ?? null; said = null; $("q").value = ""; draw();
+  document.querySelector(open ? `[data-open="${CSS.escape(open)}"]` : unsure ? "#unsure" : `[data-tab="${tab}"]`)?.scrollIntoView({block: "center"});
 }
 const history_clear = () => window.history.replaceState(null, "", location.pathname);
 // The popup can add linked apps while this page is open.
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden || !store) return; // not loaded yet
   if (tab === "vault" && !document.activeElement?.matches("input")) { await refreshVault(); draw(); }
-  if (form) return;
   if (job?.running) return;
   const now = await store.all("linked"), ran = await store.all("scans");
   if (ran.length !== scans.length || now.length !== linked.length) { // the popup or the daily check changed something
