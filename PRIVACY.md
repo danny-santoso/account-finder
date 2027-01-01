@@ -11,7 +11,9 @@ Account Finder reads your Gmail to show which accounts are registered to your ad
 - **The site you are viewing:** when you open the popup, it reads the current tab's address to look the site up in your
   results. The address is not stored or sent.
 - **Linked apps (optional):** if you ask it to on Google's linked apps page, it reads the app names shown there. You
-  choose which to keep, and only the names are stored.
+  choose which to keep, and only the names are stored. If you turn on automatic reading (off by default), each scan
+  opens that page in a background tab, saves the names and closes it. It asks Chrome for access to myaccount.google.com
+  only, sends Google the address you connected so the right account opens, and saves nothing if the page shows another one.
 - **Website reminders (optional, off by default):** the extension checks each https page for a login or sign-up form and
   looks up the site's name in your own results. It does not record the sites you visit, read what you type unless
   you turn on the offer to save logins, or send anything out.

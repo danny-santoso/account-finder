@@ -6,6 +6,8 @@ header { padding: 16px 20px 12px; justify-content: space-between; flex-wrap: now
 .here { width: 100%; text-align: left; border: 0; border-radius: 24px; background: var(--clay); box-shadow: var(--puff-s); padding: 12px 20px; }
 .here.registered span { color: var(--live); } .here.check span { color: var(--check); }
 .here.linked .btn { display: block; width: 100%; margin-top: 12px; }
+.here textarea { width: 100%; margin-top: 12px; border: 0; border-radius: 18px; padding: 10px 16px; font: inherit; font-size: 14px; color: inherit; resize: vertical; background: var(--well); box-shadow: var(--dent); }
+.here.linked .plain { margin: 10px auto 0; display: block; } .here .bad { display: block; margin-top: 8px; }
 .here:disabled { color: inherit; cursor: default; }
 .here strong { display: block; font-size: 16px; } .here span { font-size: 14px; font-weight: 700; color: var(--soft); }
 .find { padding: 16px 16px 0; }

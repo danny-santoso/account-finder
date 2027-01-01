@@ -76,7 +76,7 @@ also match the one shown for Account Finder in `chrome://extensions`.
 
 | To use | Do this |
 | --- | --- |
-| Apps where you use Sign in with Google | Open [your linked apps](https://myaccount.google.com/linkedapps), click the extension icon, then **Add these apps**. Or paste the names under **Data** |
+| Apps where you use Sign in with Google | Open [your linked apps](https://myaccount.google.com/linkedapps), click the extension icon, then **Add these apps**. Or choose **Paste names instead**, or paste them under **Data**. To skip this, turn on **Read them automatically** under **Data**, and every scan reads the page for you |
 | Website reminders, daily check | Turn them on under **Data** |
 | Passwords | Create a master password under **Passwords**, then turn on **Offer to save** |
 
@@ -143,7 +143,7 @@ again. Emails in Spam never open or close one, because fake "account closed" ema
 - It can't find accounts that never emailed you, or whose emails are permanently gone.
 - Gmail and Google Chrome only, one Gmail at a time. Use a separate Chrome profile for each Gmail.
 - Two accounts on the same website are shown as one.
-- Google has no API for the list of linked apps, so you bring it in yourself.
+- Google has no API for the list of linked apps, so the extension reads it from Google's page. Automatic reading works only while you are signed in to that Gmail in this browser, and can stop if Google changes the page.
 - Google's "You shared some Google Account data with..." notice is recognised in English only.
 - An app known only by name needs its website before reminders work. Open it in the list and save the address.
 - Extensions can't read passwords already saved in Chrome.
@@ -162,7 +162,7 @@ node --test
 | `auth.js` | Google sign-in and renewing access |
 | `gmail.js` | Gmail search, paging, rate limits and retries |
 | `detector.js`, `model.js`, `examples.js` | Wording rules, account status and the model |
-| `accounts.js`, `categories.js`, `linked.js` | Building the account list, categories, linked apps |
+| `accounts.js`, `categories.js`, `linked.js`, `autolinked.js` | Building the account list, categories, linked apps |
 | `background.js`, `site.js`, `helper.js`, `daily.js` | Icon badge, website cards and the daily check |
 | `crypt.js`, `vault.js`, `fill.js` | Encryption, password storage and filling |
 | `db.js`, `session.js` | Browser storage, opening the full view |

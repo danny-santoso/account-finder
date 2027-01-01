@@ -4,7 +4,8 @@ import {parseWords, searchFor, sortCategory, suggestSenders, templateFor, TEMPLA
 import {Store} from "./db.js";
 import {CATEGORY_LIMIT, findCategory, Gmail, scan} from "./gmail.js";
 import {helperOn, ORIGINS, saveSites, setDaily, settings, syncHelper} from "./helper.js";
-import {LINKED_PAGE, toLinked} from "./linked.js";
+import {fetchLinked, LINKED_ORIGINS} from "./autolinked.js";
+import {LINKED_PAGE, pasted} from "./linked.js";
 
 import {siteOf, tidy} from "./detector.js";
 import {isOpen, loginsFor, onVault, openForm, passwordsView, refresh as refreshVault} from "./passwords.js";
@@ -29,7 +30,7 @@ const TABS = [
 
 const SETUP = needsSetup();
 
-let store, me = null, labels = [], marks = [], scans = [], linked = [], websites = null, prefs = {}, accounts = [], cats = [], answers = [], extra = new Map();
+let linkedRun = null, store, me = null, labels = [], marks = [], scans = [], linked = [], websites = null, prefs = {}, accounts = [], cats = [], answers = [], extra = new Map();
 let cat = null, form = null, dropping = false;
 const model = new Model();
 let tab = "registered", open = null, histKind = "all", histMax = 200, job = null, gmail = null, said = null, forgetting = false;
@@ -41,7 +42,7 @@ const statuses = () => new Map(accounts.map(a => [a.service, a.status]));
 
 async function load() {
   [labels, marks, scans, linked, cats, answers, me] = await Promise.all([store.all("labels"), store.all("marks"), store.all("scans"), store.all("linked"), store.all("cats"), store.all("answers"), store.meta("me")]);
-  websites = await store.meta("websites");
+  websites = await store.meta("websites"); linkedRun = await store.meta("linkedRun") ?? null;
   prefs = {...await settings(), helper: await helperOn()};
   extra = new Map((await store.all("extra")).map(m => [m.id, m]));
   cat = cats[0]?.key ?? null; form = null;
@@ -170,6 +171,19 @@ function catsView() {
     ${outside.length ? `<details class="sheet hist"${inside.length ? "" : " open"}><summary>${plural(outside.length, "email")} matched the words but left out</summary><ol>${outside.slice(0, 200).map(m => mailRow(m, `<span class="chips">${keep(m, true, "Add")}</span>`)).join("")}</ol></details>` : ""}`;
 }
 
+/** Read the linked apps by itself. A problem here is shown under Data and never stops a scan. */
+async function readLinked() {
+  const run = {at: Math.floor(Date.now() / 1000), added: 0, error: null}, known = new Set(linked.map(l => l.key));
+  job = {running: true, step: "linked"}; showJob();
+  try {
+    const list = await fetchLinked(me);
+    for (const l of list) if (!known.has(l.key)) { await store.add("linked", l); run.added++; }
+    run.found = list.length;
+  } catch (e) { run.error = e.message; }
+  linked = await store.all("linked"); await store.meta("linkedRun", linkedRun = run);
+  return run;
+}
+
 /** One scan at a time, counting the daily check. */
 const start = () => navigator.locks.request("scan", {ifAvailable: true}, lock => {
   if (lock) return fullScan();
@@ -186,6 +200,7 @@ async function fullScan() {
       if (p.step === "read" && Date.now() - drawn > 15000 && !form && !document.activeElement?.closest("#view")) { drawn = Date.now(); compute(); draw(); }
     });
     for (const c of cats) await fillCategory(c);
+    if (prefs.autoLinked) await readLinked();
   } catch (e) { error = e.message; }
   compute();
   if (stats || (error && accounts.length)) {
@@ -202,7 +217,8 @@ function showJob() {
   if (!job || (!job.running && !job.error)) { $("job").innerHTML = ""; return; }
   if (job.error) { $("job").innerHTML = `<div class="job bad">${esc(job.error)}</div>`; return; }
   const left = (job.total - job.done) * 20 / 5400, time = left < 1 ? "Less than a minute left" : `About ${plural(Math.ceil(left), "minute")} left`;
-  const text = job.step === "signin" ? "Waiting for Google sign-in…"
+  const text = job.step === "linked" ? "Reading your linked apps from Google. A tab opens in the background and closes by itself."
+    : job.step === "signin" ? "Waiting for Google sign-in…"
     : job.step === "search" && job.category ? `Searching for ${esc(job.category)}. ${plural(job.found, "matching email")} so far.`
     : job.step === "search" ? `Searching for ${esc(job.name)}. ${plural(job.found, "matching email")} on ${plural(job.pages, "page")} so far.`
     : `Read ${job.done.toLocaleString()} of ${plural(job.total, "email header")}. ${time}. Keep this tab open.`;
@@ -317,8 +333,11 @@ function dataView() {
     <div class="sheet card" style="margin-top:22px"><h3>Daily check</h3><p>Reads new Gmail once a day while Chrome is open, and shows a number on the icon when it finds something.${prefs.daily && !scan ? " It starts after your first full scan." : ""}</p>
     <div class="acts"><button class="btn${prefs.daily ? "" : " main"}" data-daily="${prefs.daily ? "" : 1}">${prefs.daily ? "Turn off daily check" : "Turn on daily check"}</button></div></div>`;
   return looked + `${scans.length ? `<div class="note">Each scan reads only emails it has not read before.</div><div class="sheet hist"><ol>${scans.slice(0, 100).map(s => `<li class="ev" style="grid-template-columns:104px 1fr"><time>${day(s.date)}</time><div><span class="k">${s.error ? "Stopped early" : s.daily ? "Daily check" : "Finished"}</span>${s.error ? ` <em>${esc(s.error)}</em>` : ` <em>${plural(s.read, "new email")} read</em>`}${say(s.registered, "Newly registered")}${say(s.deleted, "Newly deleted")}${say(s.check, "Needs checking")}</div></li>`).join("")}</ol></div>` : ""}
-    <div class="note"></div><div class="sheet more" style="padding-top:18px"><strong>Apps linked to your Google Account</strong><p>${linked.length ? `${plural(linked.length, "app")} added.` : "Finds apps where you use Sign in with Google, even if they never emailed you."} Google has no way for apps to fetch this list, so you bring it here.</p>
-      <p>Open <a href="${LINKED_PAGE}" target="_blank" rel="noopener noreferrer">your linked apps</a>, scroll to the end, then click the Account Finder icon in the toolbar and choose Add these apps. If that finds nothing, copy the names and paste them here, one per line.</p>
+    <div class="note"></div><div class="sheet more" style="padding-top:18px"><strong>Apps linked to your Google Account</strong><p>${linked.length ? `${plural(linked.length, "app")} added.` : "Finds apps where you use Sign in with Google, even if they never emailed you."} Google has no direct way for apps to fetch this list, so it is read from Google's page.</p>
+      <p>Turn on automatic reading and every scan opens that page in a background tab, saves the names and closes it. Chrome will ask once to let the extension read myaccount.google.com. Only the app names and the signed-in email are used.</p>
+      ${prefs.autoLinked && linkedRun ? `<p role="status">${linkedRun.error ? `Last try, ${day(linkedRun.at)}: ${esc(linkedRun.error)}` : `Last read ${day(linkedRun.at)}: ${plural(linkedRun.found, "app")} on the page, ${linkedRun.added} new.`}</p>` : ""}
+      <div class="acts" style="margin-bottom:16px"><button class="btn${prefs.autoLinked ? "" : " main"}" data-autolinked="${prefs.autoLinked ? "" : 1}">${prefs.autoLinked ? "Turn off automatic reading" : "Read them automatically"}</button></div>
+      <p>To add them yourself, open <a href="${LINKED_PAGE}" target="_blank" rel="noopener noreferrer">your linked apps</a>, scroll to the end, then click the Account Finder icon in the toolbar and choose Add these apps. If that finds nothing, copy the names and paste them here, one per line.</p>
       <label class="fld" for="paste">Names of linked apps</label><textarea class="inp" id="paste" rows="3"></textarea>
       <div class="acts"><button class="btn" data-addlinked>Add names</button>${linked.length ? `<button class="btn" data-droplinked>Remove linked apps</button>` : ""}</div></div>
     <div class="note"></div><div class="sheet more" style="padding-top:18px"><strong>What the app has learned</strong><p>${labels.length ? `${plural(labels.length, "answer")} from you, kept in this browser.` : "Nothing yet. Label an email to teach it."}</p>${labels.length ? `<button class="btn" data-unlearn>Forget my answers</button>` : ""}</div>
@@ -370,7 +389,7 @@ function exportCsv() {
 }
 async function forget() {
   await store.clear();
-  await chrome.storage.local.set({sites: {}, muted: []}); await setDaily(false); chrome.action.setBadgeText({text: ""});
+  await chrome.storage.local.set({sites: {}, muted: [], autoLinked: false}); await setDaily(false); chrome.action.setBadgeText({text: ""});
   if (!SETUP) {
     try {
       const token = await auth.token();
@@ -398,7 +417,7 @@ document.addEventListener("change", async ev => {
   await teach([find(t.dataset.teach)], t.value); draw();
 });
 document.addEventListener("click", async ev => {
-  const t = ev.target.closest("button[data-tab],[data-open],[data-mark],[data-hist],[data-morehist],[data-start],[data-label],[data-undo],[data-pause],[data-askforget],[data-forget],[data-keep],[data-unlearn],[data-vault],[data-vaulttab],[data-opensite],[data-addlogin],[data-helper],[data-daily],[data-unmute],[data-website],[data-addlinked],[data-droplinked],[data-cat],[data-newcat],[data-editcat],[data-idea],[data-savecat],[data-cancelcat],[data-answer],[data-addsender],[data-refind],[data-askdropcat],[data-dropcat],[data-keepcat]"); if (!t) return;
+  const t = ev.target.closest("button[data-tab],[data-open],[data-mark],[data-hist],[data-morehist],[data-start],[data-label],[data-undo],[data-pause],[data-askforget],[data-forget],[data-keep],[data-unlearn],[data-vault],[data-vaulttab],[data-opensite],[data-addlogin],[data-helper],[data-daily],[data-unmute],[data-website],[data-autolinked],[data-addlinked],[data-droplinked],[data-cat],[data-newcat],[data-editcat],[data-idea],[data-savecat],[data-cancelcat],[data-answer],[data-addsender],[data-refind],[data-askdropcat],[data-dropcat],[data-keepcat]"); if (!t) return;
   const d = t.dataset, focus = s => document.querySelector(s)?.focus({preventScroll: true});
   if (d.tab) { tab = d.tab; $("q").value = ""; open = null; said = null; histMax = 200; draw(); focus(`[data-tab="${tab}"]`); }
   else if (d.open) { open = open === d.open ? null : d.open; draw(); focus(`[data-open="${CSS.escape(d.open)}"]`); }
@@ -436,8 +455,20 @@ document.addEventListener("click", async ev => {
     else said = {text: "Type the website's address, such as example.com."};
     draw();
   }
+  else if ("autolinked" in d) {
+    const on = !!d.autolinked && await chrome.permissions.request({origins: LINKED_ORIGINS}); // first, while the click still counts
+    prefs.autoLinked = on; await chrome.storage.local.set({autoLinked: on});
+    if (!on && !d.autolinked && !prefs.helper) await chrome.permissions.remove({origins: LINKED_ORIGINS}).catch(() => {});
+    said = {text: on ? "Automatic reading is on. It runs with every scan." : d.autolinked ? "Chrome did not give permission, so automatic reading stays off." : "Automatic reading is off. Apps already added stay."};
+    if (on && me && !job?.running) {
+      const had = accounts.length, run = await readLinked();
+      job = null; showJob(); compute();
+      said = {text: run.error ?? `${plural(run.found, "app")} read, ${run.added} added, ${plural(accounts.length - had, "new account")} found.`};
+    }
+    draw(); focus("[data-autolinked]");
+  }
   else if ("addlinked" in d) {
-    const list = toLinked($("paste").value.split("\n")), before = accounts.length;
+    const list = pasted($("paste").value), before = accounts.length;
     for (const l of list) await store.add("linked", l);
     linked = await store.all("linked"); compute();
     said = {text: list.length ? `${plural(list.length, "linked app")} added, ${plural(accounts.length - before, "new account")} found.` : "Paste at least one app name first."};
@@ -466,7 +497,7 @@ async function follow() {
 const history_clear = () => window.history.replaceState(null, "", location.pathname);
 // The popup can add linked apps while this page is open.
 document.addEventListener("visibilitychange", async () => {
-  if (document.hidden) return;
+  if (document.hidden || !store) return; // not loaded yet
   if (tab === "vault" && !document.activeElement?.matches("input")) { await refreshVault(); draw(); }
   if (form) return;
   if (job?.running) return;

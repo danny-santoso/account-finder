@@ -3,7 +3,7 @@
 import {buildAccounts} from "./accounts.js";
 import {helperOn} from "./helper.js";
 import {sameEmail, siteOf} from "./detector.js";
-import {isLinkedPage, readLinkedApps, toLinked} from "./linked.js";
+import {isLinkedPage, pasted, readLinkedApps, toLinked} from "./linked.js";
 import {Model} from "./model.js";
 import {hostOf, isMine, isUnlocked, logins, myEmail, saveLogin, savedHosts, unlock, vaultExists} from "./vault.js";
 import {fillLogin} from "./fill.js";
@@ -117,20 +117,28 @@ document.addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.target
 /** On Google's linked apps page: read the names on request, then let the user check them before saving. */
 function offerLinked(tabId) {
   const box = $("site");
-  box.innerHTML = `<div class="here linked"><strong>Apps linked to your Google Account</strong><span>Read the names on this page and add them as accounts. Scroll to the end of the list first.</span><button class="btn main" id="read">Add these apps</button></div>`;
+  box.innerHTML = `<div class="here linked"><strong>Apps linked to your Google Account</strong><span>Read the names on this page and add them as accounts. Scroll to the end of the list first.</span><button class="btn main" id="read">Add these apps</button><button class="plain" id="bypaste">Paste names instead</button></div>`;
   $("read").onclick = async () => {
-    let found = [], email = null;
+    let found = [], email = null, blocked = false;
     const mine = await store.meta("me") ?? await store.meta("email");
-    try { const [r] = await chrome.scripting.executeScript({target: {tabId}, func: readLinkedApps}); found = toLinked(r?.result?.names ?? []); email = r?.result?.email ?? null; } catch { /* shown as nothing found */ }
+    try { const [r] = await chrome.scripting.executeScript({target: {tabId}, func: readLinkedApps}); found = toLinked(r?.result?.names ?? []); if (!found.length) found = toLinked(r?.result?.text ?? []); email = r?.result?.email ?? null; } catch (e) { blocked = true; console.warn("Could not read the linked apps page", e); }
     if (email && mine && !sameEmail(email, mine)) {
       box.innerHTML = `<div class="here linked"><strong>This list belongs to another account</strong><span>The page is signed in as ${esc(email)}. Account Finder uses ${esc(mine)}, so nothing was added. Switch accounts on Google's page and try again.</span></div>`;
       return;
     }
     if (!found.length) {
-      box.innerHTML = `<div class="here linked"><strong>No app names found on this page</strong><span>Google may have changed its layout. You can paste the names instead.</span><button class="btn main" id="paste">Paste names</button></div>`;
-      $("paste").onclick = () => go({tab: "scans"});
+      pasteForm(blocked ? "Chrome did not let Account Finder read this page" : "No app names found on this page", email, mine);
       return;
     }
+    choose(found, email, mine);
+  };
+  const pasteForm = (title, email, mine) => {
+    box.innerHTML = `<div class="here linked"><strong>${title}</strong><span>Copy the names from the page, click this icon again, then paste them here.</span><textarea id="paste" rows="4" aria-label="Names of linked apps, one per line"></textarea><button class="btn main" id="usepaste">Add these names</button><span class="bad" id="nopaste" role="alert"></span></div>`;
+    $("usepaste").onclick = () => { const list = pasted($("paste").value); if (list.length) choose(list, email, mine); else $("nopaste").textContent = "Paste at least one app name first."; };
+    $("paste").focus();
+  };
+  $("bypaste").onclick = async () => pasteForm("Paste the names of your linked apps", null, await store.meta("me") ?? await store.meta("email"));
+  const choose = (found, email, mine) => {
     $("find").hidden = $("foot").hidden = true;
     box.innerHTML = "";
     $("view").innerHTML = `<div class="back"><strong>Which of these are apps?</strong></div>${!email && mine ? `<p class="check">Make sure the page is signed in as ${esc(mine)}.</p>` : ""}<div class="slab">${found.map((l, i) => `<label class="line"><span>${esc(l.name)}</span><input type="checkbox" data-pick="${i}" checked></label>`).join("")}</div><button class="btn main wide" id="add"></button>`;
