@@ -120,7 +120,7 @@ likely emails, follows every result page, then reads only those headers. Only th
 
 ### Deciding the status
 
-The newest reliable email wins. A deletion closes an account, and only a later sign-up, sign-in or password change opens it
+A welcome to a course or group on a site is not counted as a new sign-up. The newest reliable email wins. A deletion closes an account, and only a later sign-up, sign-in or password change opens it
 again. Emails in Spam never open or close one, because fake "account closed" emails are common.
 
 ### Protecting passwords

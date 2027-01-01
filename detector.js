@@ -90,6 +90,20 @@ export function applyRules(subject) {
   return "other";
 }
 
+const WELCOME = /\b(?:welcome to|thank(?:s| you) for joining|get(?:ting)? started with|selamat datang (?:di|ke)|terima ?kasih (?:telah|sudah) bergabung(?: (?:di|dengan|ke))?)\s+(.+)$/i;
+const THE_SITE = new RegExp(R`^(?:us\b|our\b|kami\b|(?:the |keluarga |komunitas )?(?:family|community|club|kami)\b|(?:your|an?) (?:\S+\s+){0,3}?${ACC}\b|akun\b)`, "i");
+
+/** True when a welcome names something other than the site, such as a course or a group: "Welcome to Python Basics" from udemy.com. */
+export function welcomesElsewhere(subject, service, name = "") {
+  const s = tidy(subject), m = s.match(WELCOME);
+  if (!m || applyRules(s.slice(0, m.index)) === "registered") return false; // "Your account is created. Welcome to ..."
+  const what = m[1].replace(/^the\s+(?!family|community|club)/i, "").split(/[,!:|(]|\.(?:\s|$)|\s[-\u2013\u2014]\s/)[0].trim();
+  if (!what || THE_SITE.test(what)) return false;
+  const brands = [name, ...service.split(".").slice(0, -1)].map(flat).filter(Boolean), words = what.replace(/['\u2019]s\b/g, "").split(/\s+/);
+  if (flat(what).length > 2 && brands.some(b => b.includes(flat(what)))) return false; // "Kite" from getkite.io
+  return !words.some((_, i) => brands.includes(flat(words.slice(0, i + 1).join("")))) && !brands.includes(flat(words[0].split(".")[0]));
+}
+
 const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Apple's Hide My Email rewrites senders: noreply_at_kitebox_io_x7k2p@privaterelay.appleid.com is noreply@kitebox.io */
@@ -154,14 +168,14 @@ export const isAutomated = (address, bulk) => bulk || AUTOMATED.test(address.spl
 const REOPENS = new Set(["registered", "verify", "signin", "changed"]);
 const GRACE = 600; // seconds: codes and receipts that arrive around the deletion itself
 
-/** events: [{kind, date (seconds), role, source}]. The newest evidence decides: a deletion closes the
+/** events: [{kind, date (seconds), role, source, weak}]. The newest evidence decides: a deletion closes the
  *  account, and only a later sign-up, sign-in or password change opens it again. */
 export function assess(all) {
   const events = [...all].sort((a, b) => a.date - b.date), trusted = events.filter(e => e.role !== "junk");
   if (!trusted.length) return {status: "check", sure: false, periods: [], reason: "Only found in Spam. Could be phishing, so check before clicking anything."};
   let opened = null, closed = null, pending = null, oddReset = null, hint = null, kinds = new Set();
   const periods = [];
-  for (const {kind, date, source} of trusted) {
+  for (const {kind, date, source, weak} of trusted) {
     if (kind === "deleted") {
       if (opened !== null) periods.push([opened, date]); else if (closed === null) periods.push([date, date]);
       closed = date; opened = pending = hint = oddReset = null; kinds = new Set();
@@ -172,7 +186,7 @@ export function assess(all) {
     } else {
       opened ??= date;
       if (kind === "closing") { pending = date; continue; }
-      kinds.add(kind);
+      kinds.add(weak ? "weak" : kind);
       if (REOPENS.has(kind)) {
         if (pending !== null && date > pending + GRACE) pending = null;
         if (hint !== null && date > hint + GRACE) hint = null;
@@ -192,5 +206,6 @@ export function assess(all) {
   if (kinds.has("registered") || kinds.has("changed")) return out("registered", "Sign-up or password change confirmed by email.");
   if (kinds.has("signin")) return out("registered", "Sign-in emails received. No welcome email found.", false);
   if (kinds.has("verify")) return out("registered", "Verification email received. Sign-up may be unfinished.", false);
+  if (kinds.has("weak")) return out("registered", "Welcome email received, but it may be for something on the site, such as a course.", false);
   return out("registered", "Password reset requested, so an account probably exists.", false);
 }

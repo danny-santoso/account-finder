@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {buildAccounts} from "../accounts.js";
-import {applyRules, assess, parseFrom, sameEmail, serviceOf} from "../detector.js";
+import {applyRules, assess, parseFrom, sameEmail, serviceOf, welcomesElsewhere} from "../detector.js";
 import {findCategory, Gmail, scan, toRecord} from "../gmail.js";
 import {CategoryModel, matches, parseWords, searchFor, sortCategory, suggestSenders, templateFor} from "../categories.js";
 import {reminder, siteList} from "../helper.js";
@@ -72,6 +72,25 @@ test("a correction beats a wrong rule", () => {
   assert.equal(m.classify(s, "a.com", "A").kind, "registered");
   m.train([{service: "a.com", name: "A", subject: s, kind: "other"}]);
   assert.equal(m.classify(s, "a.com", "A").kind, "other");
+});
+
+test("a course welcome is not a sign-up and never reopens a deleted account", () => {
+  for (const [s, site, name] of [["Welcome to Udemy", "udemy.com", "Udemy"], ["Welcome to Udemy, Danny!", "udemy.com", "Udemy"], ["Welcome to the Udemy community", "udemy.com", "Udemy"], ["Welcome to Kite", "getkite.io", "Getkite"],
+    ["Welcome to your new account", "a.com", "A"], ["Thanks for joining us", "a.com", "A"], ["Welcome to our community", "a.com", "A"], ["Thanks for joining", "a.com", "A"], ["Welcome to Amazon Web Services", "aws.amazon.com", "Aws"],
+    ["Welcome to Booking.com", "booking.com", "Booking"], ["Your account has been created. Welcome to Python Basics", "udemy.com", "Udemy"], ["Selamat datang di Pasarloka", "pasarloka.co.id", "Pasarloka"]]) assert.ok(!welcomesElsewhere(s, site, name), s);
+  for (const s of ["Welcome to The Complete Python Bootcamp", "Welcome to the course!", "Welcome to your new course: React", "Thanks for joining The Web Developer Bootcamp", "Welcome to Python Basics on Udemy", "Get started with your new course", "Selamat datang di Kelas Python"]) assert.ok(welcomesElsewhere(s, "udemy.com", "Udemy"), s);
+  const run = (list, learned = []) => { const m = new Model(); m.train(learned); return buildAccounts(list.map(([subject, d], i) => ({id: "" + i, service: "udemy.com", name: "Udemy", subject, date: d * DAY, role: "mail"})), m, [])[0]; };
+  const signUps = a => a.events.filter(e => e.kind === "registered").length, A = "Welcome to Python Basics", B = "Welcome to Docker Mastery", GONE = "Your account has been deleted";
+  let a = run([["Welcome to Udemy", 1], [A, 5], [B, 9]]);
+  assert.deepEqual([a.status, a.sure, signUps(a)], ["registered", true, 1]);
+  a = run([[A, 5], [B, 9]]);
+  assert.deepEqual([a.status, a.sure, signUps(a)], ["registered", false, 1]);
+  a = run([["Welcome to Udemy", 1], [GONE, 5], [A, 9]]);
+  assert.deepEqual([a.status, signUps(a)], ["deleted", 1]);
+  assert.equal(run([[GONE, 5], [A, 9]]).status, "deleted");
+  assert.equal(run([[GONE, 5], ["Welcome to Udemy", 9]]).status, "registered");
+  assert.equal(run([["Welcome to Udemy", 1], ["Your account will be deleted", 5], [A, 9]]).status, "check");
+  assert.equal(run([[GONE, 5], [A, 9]], [{service: "udemy.com", name: "Udemy", subject: A, kind: "registered"}]).status, "registered"); // the user's own label wins
 });
 
 test("single sign-on notices belong to the app, and Apple's hidden senders are decoded", () => {
